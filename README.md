@@ -1,1 +1,236 @@
 # Letterbox
+
+*Where your post ends up.* A self-hosted, paperless-ngx-style document manager built for UK households, with one goal:
+**get to the point where you can safely shred the paper.**
+
+Scan or upload a letter and Letterbox reads it, fills in the details (sender, date, type, amount, tax year), files it,
+keeps it searchable, and tells you when the paper original is genuinely safe to shred. It is one small Go program
+(a ~12 MB static binary) with no cloud service and no subscription. Your documents stay on your own machine.
+
+<p align="center">
+  <img src="docs/home.png" alt="Home: today's best next action, shred day and backup status" width="760">
+</p>
+
+## What it does
+
+| | |
+|---|---|
+| **Today card** | One best next action on Home: documents to check, things due this week, items to keep or archive, paper ready to shred, or "All clear". |
+| **Reads UK paperwork** | Day-first dates, 6 Apr to 5 Apr tax years, £ amounts, NI number / UTR / VAT / sort code / postcode detection, 26+ document types and the usual senders (HMRC, DVLA, councils, banks, utilities, insurers). |
+| **One-tap review** | Each field shows *found* or *check*. Tap **Looks right**, or swipe right on a phone. Swipe left to edit. |
+| **Phone camera scan** | Live camera with a green outline when the page is in view, flattens it to a straight A4 sheet, lets you rotate and reorder pages, and assembles one PDF after you approve it. |
+| **Shred day** | Paper is only "ready" when it is scanned, **you** checked it, a backup made after it exists, and the type is safe to destroy (and the cloud copy has arrived, if you use one). Wills, passports and similar are never offered. |
+| **ID documents** | Passport, driving licence, BRP / eVisa and ID cards are recognised, their expiry date becomes a reminder up to six months ahead, and their numbers are tagged Sensitive. |
+| **Collections** | Group everything that belongs together (house purchase, car, insurance claim). A document can be in several. Each collection has its own page, a combined zip download and a "review these" button. |
+| **Zip import** | Upload a zip and Letterbox unpacks and files every document, then **holds the batch apart** from your library until you press *Finished sorting*. |
+| **Review later** | Set a date to decide "do I still need this?", then keep or archive. Archiving hides, it never deletes. |
+| **Search** | Full-text search with suggestions for senders, tags and types. Press `/` or ⌘K for the command bar (search plus actions such as *Back up now*). |
+| **Rules** | "If it mentions *Barclays* then tag *Banking*". Learns from corrections. |
+| **Backups and cloud copy** | One-click zip backups, a readable mirror folder, and an optional rclone sidecar that uploads to OneDrive, Google Drive, Dropbox or S3. |
+| **Email-in** | Forward a bill to a dedicated mailbox and Letterbox files the attachment. |
+
+<table>
+<tr>
+<td><img src="docs/documents.png" alt="Documents list with filters" width="400"></td>
+<td><img src="docs/shred.png" alt="Paper page: which originals are safe to shred" width="400"></td>
+</tr>
+<tr>
+<td align="center">Documents: filter by type, sender, tag, tax year</td>
+<td align="center">Paper: the shred verdict for every original</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td><img src="docs/phone-home.png" alt="Phone home screen" width="240"></td>
+<td><img src="docs/phone-review.png" alt="Phone review step with found and check chips" width="240"></td>
+<td><img src="docs/passport.png" alt="A passport with its expiry reminder and keep-the-original notice" width="400"></td>
+</tr>
+<tr>
+<td align="center">Phone</td>
+<td align="center">Review in one tap</td>
+<td align="center">ID documents: keep the original, expiry tracked</td>
+</tr>
+</table>
+
+*Screenshots use made-up sample documents.*
+
+## Quick start
+
+### Docker (recommended)
+
+```bash
+cp .env.example .env && nano .env      # set UKDOCS_PASSWORD
+UID=$(id -u) GID=$(id -g) docker compose up -d --build
+# open http://127.0.0.1:8000. Documents live in ./data (drop scans into ./data/consume)
+```
+The image is a static Go binary plus poppler (PDF text and thumbnails) and Tesseract (OCR). It runs unprivileged on a
+read-only filesystem with a 768 MB / 1.5 CPU ceiling and is published to this machine only. Idle use is roughly 20 MB of RAM.
+
+### From source
+
+Needs Go 1.22 or newer. For PDFs install poppler (`brew install poppler` / `apt install poppler-utils`); for searching
+scans and photos install Tesseract (`brew install tesseract` / `apt install tesseract-ocr`). Both are optional but recommended.
+
+```bash
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o letterbox .
+UKDOCS_DATA=~/LetterboxData UKDOCS_PASSWORD='choose-one' ./letterbox
+# open http://127.0.0.1:8000
+```
+
+## Settings
+
+All settings are environment variables (see `.env.example`).
+
+| Setting | Meaning |
+|---|---|
+| `UKDOCS_DATA` | Where documents and the database live (default `./data`) |
+| `UKDOCS_PASSWORD` | Turns on a login (HTTP Basic, any username). **Set this**: the library holds NI numbers, bank details and ID. |
+| `UKDOCS_ADDR` | Listen address, default `:8000`. Put it behind HTTPS (Tailscale, Caddy, a tunnel) before exposing it beyond your home. |
+| `UKDOCS_OCR_LANG` | Tesseract language (default `eng`; `eng+cym` for Welsh) |
+| `UKDOCS_BACKUP_COPY_DIR` / `UKDOCS_BACKUP_KEEP` | Also copy each backup zip here (a NAS, say); how many to keep (default 7) |
+| `UKDOCS_MIRROR_DIR` | Write every document as a plain readable file here (e.g. inside OneDrive or iCloud Drive) |
+| `UKDOCS_CLOUD_STATUS_FILE` | Written by the rclone sidecar; makes "ready to shred" wait for the cloud |
+| `UKDOCS_IMAP_*` | Email-in (see below) |
+| `UKDOCS_WATCH` | Watch `<data>/consume/` for dropped files (on by default; `0` turns it off) |
+
+Add documents by drag-and-drop, the Upload button, the phone camera, email, or by dropping files in `<data>/consume/`
+(point your scanner's "scan to folder" at it).
+
+## What's UK-specific
+
+* **Dates** read day-first (03/04/2025 = 3 April); "3rd March 2026" style too.
+* **Tax year** 6 April to 5 April (`2025/26`), including P60/P45/SA302 "tax year to 5 April 2025" wording.
+* **£ amounts**, preferring "total / amount due / payable".
+* **UK identifiers**: postcodes, VAT, company numbers, NI numbers (validated prefixes), UTR, sort codes/IBAN, passport, driving licence and BRP numbers. The sensitive ones are *flagged and auto-tagged "Sensitive"*, not copied into separate fields.
+* **Correspondents** auto-detected: HMRC, DVLA/DVSA, DWP, NHS, Land Registry, TV Licensing, councils, big banks, energy/water/telecom, insurers, pension providers.
+* **Document types**: P60, P45, payslip, council tax, utility bill, MOT, V5C, will/LPA, title deeds, tenancy, EPC, passport, driving licence, BRP/eVisa and more.
+* **Due and expiry dates** (MOT, insurance renewal, payment due, ID expiry) feed a "Coming up" list.
+* **Accountant CSV** per tax year.
+
+## Collections and zip import
+
+<p align="center"><img src="docs/collections.png" alt="Collections page with an import batch waiting to be sorted" width="700"></p>
+
+**Collections** group documents that belong together, such as *House purchase*, *Car* or *Insurance claim*. Make one on the
+Collections page, or select documents in the list and type a collection name under **Add to collection** (it is created if it
+doesn't exist). A document can be in several collections, and its drawer shows and edits them. Opening a collection shows
+just its documents, with **Review these**, **Download all (zip)** and rename/remove buttons. Removing a collection never
+deletes documents.
+
+**Zip import.** Upload (or drag in) a `.zip` of scans and Letterbox files every PDF, image and text file inside it, including
+those in sub-folders. The documents go into an *import batch* shown under **To sort**. While a batch is unsorted its documents:
+* stay out of your Documents list, the *To review* count and the shred list,
+* can still be found by search, and are marked **Held**,
+* can be reviewed, tagged and added to collections from the batch page.
+
+When you're done, press **Finished sorting** and the documents join your library, still marked to review. Files that can't be
+filed (unsupported types, a zip inside a zip, password-protected or damaged entries) are listed after the import, never dropped
+silently. Documents you already have are not added twice. Limits: 1,000 files per zip, 150 MB per file, 2 GB in total.
+
+Tags still exist too: use them for light labels (*Sensitive*, *Banking*), and collections for "everything about X".
+
+## Rules: auto-tag and group
+
+**Rules** tab: "if a document mentions *Barclays* or *Barclaycard* then add tag *Banking*, set sender *Barclays*".
+Whole-word, case-insensitive, any/all keywords. Runs on every new document; "Apply to existing" previews first
+(tags are added; sender/type are only filled in where empty).
+
+## Phone / camera
+Tap **Scan**. With a secure (https) address the live camera opens: hold the phone over a page and a **green outline** appears when the whole page is in view, steady, bright and sharp. It then captures by itself (or tap the round button), flattens the page to a straight A4 sheet and cuts the desk away. Swap in the next page, and so on. Tap **Done** to see your pages: rotate, reorder or remove any of them. **Review & save** shows each page full size and only saves once you tick that every page is complete and readable. That tick also records the scan as checked, which counts towards "safe to shred". Pages are assembled into one PDF.
+
+- **https is required for the live camera** (browsers only allow it on secure addresses). Over plain `http://` on your network the Scan button falls back to your phone's normal camera, one photo per page, and Letterbox still straightens and crops each photo, just without the live outline. Easy ways to get https: Tailscale (`tailscale serve`) or a Caddy reverse proxy.
+- Works best with a pale page on a darker surface. A white desk, a curled page or a very dim room can stop the outline turning green; you can always tap the button to take the photo anyway.
+- The thresholds for "sharp enough" were tuned on synthetic photos, so they may need adjusting after real-world use (`quality()` in `static/index.html`).
+
+## Getting rid of the paper
+
+Each document gets a *shred verdict*. Paper is "ready" only when **all** hold:
+1. Scanned and stored (SHA-256 de-duplicated).
+2. **You** ticked "I've checked the scan" (every page present and readable).
+3. A backup made *after* the document was added exists.
+4. The type isn't one where the original matters (wills/LPAs, passports, driving licences & other ID, birth/marriage certificates, title deeds,
+   V5C, education certificates are always "keep the original"; unrecognised types need an explicit override).
+
+The server enforces this (HTTP 409 otherwise) and every shred/delete/backup is written to the Activity log.
+Each type shows a suggested minimum retention (e.g. HMRC records ~6 years) – **practical guidance, not legal advice.**
+
+## Cloud copy (for a server with no OneDrive/iCloud client)
+
+Letterbox writes every document to `./mirror` as an ordinary file (`<tax year or year>/<type>/<date> - <title>.pdf`,
+renamed when you edit details, never deleted by the app). The optional **rclone** container uploads that folder to
+OneDrive (or Google Drive, Dropbox, S3 …) every 5 minutes using `rclone copy`, which never deletes anything in the cloud.
+It tells Letterbox when an upload run succeeds, so **"ready to shred" waits for the cloud to really have the file**.
+Backups (including the database) go in `mirror/_backups` and are uploaded too.
+
+One-time setup — easiest way: configure rclone on your Mac (it has a browser), then copy one file to the server:
+```bash
+# On your Mac
+brew install rclone
+rclone config            # n) New remote  name: onedrive  type: onedrive  -> browser opens, sign in
+                         # Recommended: n) New remote  name: letterbox-crypt  type: crypt  remote: onedrive:LetterboxEncrypted
+                         #   set two passwords and WRITE THEM DOWN SOMEWHERE SAFE (lose them = lose the cloud copy)
+rclone lsd onedrive:     # test: lists your OneDrive folders
+rclone config file       # prints the path of rclone.conf (usually ~/.config/rclone/rclone.conf)
+
+# On the server (in the Letterbox folder)
+mkdir -p mirror cloud-status rclone
+#   copy that rclone.conf to ./rclone/rclone.conf   (e.g. scp ~/.config/rclone/rclone.conf server:/path/to/letterbox/rclone/)
+#   edit .env: uncomment COMPOSE_PROFILES, UKDOCS_CLOUD_STATUS_FILE and RCLONE_REMOTE (letterbox-crypt: if you made the crypt remote)
+UID=$(id -u) GID=$(id -g) docker compose up -d --build
+```
+(Server-only alternative with no Mac: run `rclone authorize "onedrive"` on any computer with a browser, then
+`docker compose run --rm -it --entrypoint rclone rclone-sync config --config /config/rclone.conf` on the server and paste the token.)
+
+Restoring: `rclone copy letterbox-crypt: ./restore --config rclone/rclone.conf` (or download the plain files from OneDrive if you
+didn't encrypt). Notes: if you edit a document's title/date the app renames the local file, and the cloud then keeps both
+names (copy never deletes). Without encryption, OneDrive holds readable copies of sensitive paperwork. `rclone/rclone.conf`
+holds your login token — keep it private.
+
+Not using Docker? On a Mac/PC with a sync client, just set `UKDOCS_MIRROR_DIR` to a folder inside OneDrive/iCloud Drive
+(and `UKDOCS_BACKUP_COPY_DIR` beside it) and leave `UKDOCS_CLOUD_STATUS_FILE` unset.
+
+## Email-in
+Forward a bill, or have a supplier email it straight to a dedicated mailbox, and Letterbox files the attachments (PDFs and photos; logos and tiny images are ignored). An email with no attachment is kept as a text document, which suits e-receipts.
+
+1. Make a mailbox only for this (a new Gmail/Outlook address is fine) and create an **app password** for it.
+2. Put `UKDOCS_IMAP_HOST`, `UKDOCS_IMAP_USER`, `UKDOCS_IMAP_PASSWORD` in `.env`, plus `UKDOCS_IMAP_ALLOW` listing who may add documents (`me@hotmail.co.uk`, or `@mybank.co.uk` for a whole domain). **Set the allow-list**, otherwise anyone who learns the address can put files in your system.
+3. `docker compose up -d`. It checks every 2 minutes (`UKDOCS_IMAP_INTERVAL`), reads only unread mail, marks it read once filed, and never deletes anything. Home shows when it last checked, or the error if the login fails.
+
+## Households and accounts
+
+Letterbox has **one shared login**, not separate user accounts. Anyone who knows the password sees everything, and the
+Activity log doesn't record who did what. For a household that is usually fine (one install, one password for the people
+who share the paperwork). Separate private libraries per person, or per-user permissions, are not supported yet.
+Meanwhile you can run a second instance with its own data folder and port for anyone who needs privacy.
+
+## Backups
+
+The Home page has **Back up now**. A backup is a consistent snapshot of the database plus all documents, written as a zip to
+`<data>/backups` (and to `UKDOCS_BACKUP_COPY_DIR` if set). Backups are plain zips; keep them on an encrypted disk.
+There is no built-in encryption at rest.
+
+## Development
+
+```bash
+go vet . && go test ./...        # unit and API tests (no external services needed)
+node demo/test_scanlib.js        # the scan-flattening engine in static/index.html
+```
+* The whole UI is one file, `static/index.html`, embedded into the binary at build time. Rebuild after editing it.
+* `demo/` holds the clickable demo page (`letterbox-demo.html`), its mock API (`mock.js`) and the scan-engine test.
+* Code layout: `uk.go` (UK rules), `ingest.go` (filing, shred checks, backup, mirror), `api.go` (HTTP API), `db.go`,
+  `extract.go` / `photo.go` (text, thumbnails, PDF assembly, photo clean-up), `rules.go`, `mailin.go`, `main.go`.
+
+> Naming note: the app is called Letterbox, but settings keep their original `UKDOCS_*` names so existing setups keep working.
+
+## Known limits
+
+* OCR needs Tesseract; without it, scans are stored but unsearchable (flagged "Needs OCR"). Originals are stored
+  unmodified, with no searchable-PDF output yet.
+* Single shared login (see above). No HEIC photos yet. Backups are not scheduled automatically.
+* The detection rules in `uk.go` are regex-based and will misfire on odd layouts. Every field is editable, and
+  "Re-detect" re-runs them after you improve the rules.
+* The "found / check" chips show whether a value was found, not how confident the match was.
+* Phone camera thresholds were tuned on synthetic photos and may need adjusting after real-world use.
+* If you need legal evidential weight (e.g. business disputes), look at BS 10008 and keep originals longer. Retention
+  suggestions are practical guidance, not legal advice.

@@ -1,0 +1,79 @@
+# Letterbox. Setup steps: README.md  ("Run it with Docker" and "Cloud copy").
+services:
+  letterbox:
+    build: .
+    image: letterbox:latest
+    restart: unless-stopped
+    # Published on this machine only. To reach it from your phone use HTTPS in front
+    # (Tailscale, Caddy, Cloudflare Tunnel …) rather than changing this to 0.0.0.0.
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      UKDOCS_PASSWORD: ${UKDOCS_PASSWORD:?Set UKDOCS_PASSWORD in a .env file next to this one}
+      UKDOCS_OCR_LANG: ${UKDOCS_OCR_LANG:-eng}
+      UKDOCS_BACKUP_KEEP: ${UKDOCS_BACKUP_KEEP:-7}
+      # Email-in (optional): forward bills to a dedicated mailbox. Leave UKDOCS_IMAP_HOST empty to switch off.
+      UKDOCS_IMAP_HOST: ${UKDOCS_IMAP_HOST:-}
+      UKDOCS_IMAP_USER: ${UKDOCS_IMAP_USER:-}
+      UKDOCS_IMAP_PASSWORD: ${UKDOCS_IMAP_PASSWORD:-}
+      UKDOCS_IMAP_ALLOW: ${UKDOCS_IMAP_ALLOW:-}
+      # Every document is also written to ./mirror as a normal, readable file (never deleted there).
+      UKDOCS_MIRROR_DIR: /mirror
+      UKDOCS_BACKUP_COPY_DIR: /mirror/_backups
+      # Set to /status/last_ok (see .env.example) when the rclone service below is enabled: then
+      # "ready to shred" waits until the cloud has really received the file.
+      UKDOCS_CLOUD_STATUS_FILE: ${UKDOCS_CLOUD_STATUS_FILE:-}
+    volumes:
+      - ${UKDOCS_DATA_DIR:-./data}:/data      # documents, database, consume/ and backups/ live here
+      - ./mirror:/mirror
+      - ./cloud-status:/status:ro
+    user: "${UID:-1000}:${GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    cpus: 1.5
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}
+
+  # Optional: uploads ./mirror to OneDrive (or Google Drive, Dropbox, S3 …) every few minutes.
+  # Enabled with COMPOSE_PROFILES=cloud in .env. Uses `rclone copy`, which never deletes anything in the cloud.
+  rclone-sync:
+    profiles: ["cloud"]
+    image: rclone/rclone:latest
+    restart: unless-stopped
+    user: "${UID:-1000}:${GID:-1000}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          start=$$(date -u +%Y-%m-%dT%H:%M:%S)
+          if rclone copy /mirror "$$RCLONE_REMOTE" --config /config/rclone.conf \
+               --exclude ".*.part" --transfers 2 --checkers 4 --bwlimit "$$BWLIMIT" --log-level NOTICE; then
+            echo "$$start" > /status/last_ok
+          else
+            echo "rclone failed; will retry"
+          fi
+          sleep "$$INTERVAL"
+        done
+    environment:
+      RCLONE_REMOTE: ${RCLONE_REMOTE:-onedrive:Letterbox}   # use  letterbox-crypt:  for encrypted uploads
+      BWLIMIT: ${RCLONE_BWLIMIT:-0}                        # e.g. 2M to stay under 2 MB/s
+      INTERVAL: ${RCLONE_INTERVAL:-300}
+    volumes:
+      - ./mirror:/mirror:ro
+      - ./cloud-status:/status
+      - ./rclone:/config
+    read_only: true
+    tmpfs: ["/tmp:size=32m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options: {max-size: "2m", max-file: "2"}

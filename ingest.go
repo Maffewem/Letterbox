@@ -1,0 +1,584 @@
+package main
+
+import (
+	"archive/zip"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+var DB *sql.DB // opened once in main()
+
+func nowStr() string { return time.Now().UTC().Format("2006-01-02T15:04:05") }
+
+func logEvent(q Q, docID *int64, title, action, detail string) {
+	var id any
+	if docID != nil {
+		id = *docID
+	}
+	_, _ = q.Exec("insert into events(ts,document_id,title,action,detail) values(?,?,?,?,?)", nowStr(), id, title, action, detail)
+}
+
+type IngestError struct{ Msg string }
+
+func (e IngestError) Error() string { return e.Msg }
+
+type IngestResult struct {
+	ID        int64 `json:"id"`
+	Duplicate bool  `json:"duplicate"`
+}
+
+func fileSHA(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil { // streamed: constant memory
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func docIDBySHA(sha string) (int64, bool) {
+	var id int64
+	if DB.QueryRow("select id from documents where sha256=?", sha).Scan(&id) == nil {
+		return id, true
+	}
+	return 0, false
+}
+
+// ingestFile stores, OCRs, classifies and indexes one file.
+func ingestFile(src, originalName, source string) (IngestResult, error) {
+	if originalName == "" {
+		originalName = filepath.Base(src)
+	}
+	ext := strings.ToLower(filepath.Ext(originalName))
+	if !supported(ext) {
+		return IngestResult{}, IngestError{fmt.Sprintf("Unsupported file type '%s'. Supported: PDF, images (JPG/PNG/TIFF), TXT.", ext)}
+	}
+	st, err := os.Stat(src)
+	if err != nil {
+		return IngestResult{}, err
+	}
+	if st.Size() == 0 {
+		return IngestResult{}, IngestError{"File is empty."}
+	}
+	sha, err := fileSHA(src)
+	if err != nil {
+		return IngestResult{}, err
+	}
+	if id, ok := docIDBySHA(sha); ok {
+		return IngestResult{id, true}, nil
+	}
+	rel := filepath.Join("originals", sha[:2], sha+ext)
+	dest := filepath.Join(dataDir(), rel)
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return IngestResult{}, err
+	}
+	if err := copyFile(src, dest); err != nil {
+		return IngestResult{}, err
+	}
+	thumbRel := filepath.Join("thumbs", sha+".png")
+	sub("thumbs")
+	thumbDone := make(chan bool, 1) // the thumbnail renders while the text is extracted
+	go func() { thumbDone <- makeThumbnail(dest, filepath.Join(dataDir(), thumbRel)) }()
+	ex, err := extractText(dest)
+	okThumb := <-thumbDone
+	if err != nil {
+		os.Remove(dest)
+		os.Remove(filepath.Join(dataDir(), thumbRel))
+		return IngestResult{}, IngestError{"Could not read file: " + err.Error()}
+	}
+	thumb := ""
+	if okThumb {
+		thumb = thumbRel
+	}
+	a := analyse(ex.Text, originalName, time.Now())
+	res, err := insertDoc(a, ex, sha, originalName, ext, rel, thumb, source)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") { // same file ingested concurrently
+			if id, ok := docIDBySHA(sha); ok {
+				return IngestResult{id, true}, nil
+			}
+			os.Remove(dest)
+		}
+		return IngestResult{}, err
+	}
+	mirrorSafely(res.ID)
+	return res, nil
+}
+
+func insertDoc(a Analysis, ex Extracted, sha, originalName, ext, rel, thumb, source string) (IngestResult, error) {
+	var res IngestResult
+	err := tx(DB, func(t *sql.Tx) error {
+		ev := evaluate(loadRules(t, 0), haystack(a.Title, originalName, ex.Text))
+		if ev.Correspondent != "" || ev.DocType != "" {
+			if ev.Correspondent != "" {
+				a.Correspondent = ev.Correspondent
+			}
+			if ev.DocType != "" {
+				a.DocType = ev.DocType
+			}
+			var d time.Time
+			has := false
+			if a.DocDate != "" {
+				d, has = parseDay(a.DocDate)
+			}
+			a.Title = buildTitle(a.Correspondent, a.DocType, d, has, a.TaxYear, originalName)
+		}
+		var corr any
+		if a.Correspondent != "" {
+			id, err := getOrCreate(t, "correspondents", a.Correspondent)
+			if err != nil {
+				return err
+			}
+			corr = id
+		}
+		meta, _ := json.Marshal(a.Meta)
+		var thumbV, docDate, due, ty, ref, amount any
+		if thumb != "" {
+			thumbV = thumb
+		}
+		if a.DocDate != "" {
+			docDate = a.DocDate
+		}
+		if a.DueDate != "" {
+			due = a.DueDate
+		}
+		if a.TaxYear != "" {
+			ty = a.TaxYear
+		}
+		if a.Reference != "" {
+			ref = a.Reference
+		}
+		if a.Amount != nil {
+			amount = *a.Amount
+		}
+		r, err := t.Exec(`insert into documents(title,content,sha256,original_name,mime,stored_path,thumb_path,pages,added,
+			doc_date,due_date,tax_year,correspondent_id,doc_type,amount,reference,ocr_method,uk_meta,source)
+			values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			a.Title, ex.Text, sha, originalName, mimeFor(ext), rel, thumbV, ex.Pages, nowStr(), docDate, due, ty,
+			corr, a.DocType, amount, ref, ex.Method, string(meta), source)
+		if err != nil {
+			return err
+		}
+		id, _ := r.LastInsertId()
+		if ex.Method == "none" {
+			_ = addTag(t, id, "Needs OCR")
+		}
+		if _, ok := a.Meta["sensitive"]; ok {
+			_ = addTag(t, id, "Sensitive")
+		}
+		for _, tg := range ev.Tags {
+			_ = addTag(t, id, tg)
+		}
+		if err := reindex(t, id); err != nil {
+			return err
+		}
+		detail := fmt.Sprintf("%s; text via %s", source, ex.Method)
+		if len(ev.Matched) > 0 {
+			detail += "; rules: " + strings.Join(ev.Matched, ", ")
+		}
+		logEvent(t, &id, a.Title, "ingested", detail)
+		res = IngestResult{ID: id}
+		return nil
+	})
+	return res, err
+}
+
+// ---------------------------------------------------------------- shred assessment
+type Shred struct {
+	Verdict string          `json:"verdict"`
+	Steps   map[string]bool `json:"steps"`
+	Reasons []string        `json:"reasons"`
+}
+
+var (
+	cloudMu    sync.Mutex
+	cloudCache struct {
+		path string
+		mod  time.Time
+		val  string
+	}
+)
+
+// cloudLastOK: UTC time (ISO seconds) at which the latest successful cloud upload run started.
+func cloudLastOK() string {
+	f := cloudStatusFile()
+	if f == "" {
+		return ""
+	}
+	st, err := os.Stat(f)
+	if err != nil {
+		return ""
+	}
+	cloudMu.Lock()
+	defer cloudMu.Unlock()
+	if cloudCache.path != f || !cloudCache.mod.Equal(st.ModTime()) {
+		b, _ := os.ReadFile(f)
+		s := strings.TrimSpace(string(b))
+		if len(s) > 19 {
+			s = s[:19]
+		}
+		cloudCache.path, cloudCache.mod, cloudCache.val = f, st.ModTime(), s
+	}
+	return cloudCache.val
+}
+
+type shredIn struct {
+	DocType, Physical, Added, VerifiedAt, MirrorPath string
+}
+
+func assessShred(d shredIn, backupTS string) Shred {
+	ret := retentionFor(d.DocType)
+	steps := map[string]bool{
+		"scanned":             true,
+		"verified":            d.VerifiedAt != "",
+		"backed_up":           backupTS != "" && backupTS >= d.Added,
+		"original_not_needed": ret.Original == "ok",
+	}
+	if cloudStatusFile() != "" { // real off-site upload, confirmed by the rclone sidecar
+		ok := cloudLastOK()
+		steps["cloud_copy"] = d.MirrorPath != "" && ok != "" && ok >= d.Added
+	} else if mirrorDir() != "" {
+		steps["cloud_copy"] = d.MirrorPath != ""
+	}
+	if d.Physical == "shredded" {
+		return Shred{"shredded", steps, []string{}}
+	}
+	reasons := []string{}
+	switch ret.Original {
+	case "keep":
+		reasons = append(reasons, "Keep the paper original. "+ret.Basis)
+	case "check":
+		reasons = append(reasons, "Unrecognised type — confirm the paper original has no legal value.")
+	}
+	if !steps["verified"] {
+		reasons = append(reasons, "Check every page of the scan is complete and readable, then mark it verified.")
+	}
+	if !steps["backed_up"] {
+		reasons = append(reasons, "Run a backup so this document is safely stored elsewhere.")
+	}
+	if v, has := steps["cloud_copy"]; has && !v {
+		if cloudStatusFile() != "" {
+			reasons = append(reasons, "Waiting for the upload to your cloud storage (runs every few minutes).")
+		} else {
+			reasons = append(reasons, "Not yet copied to your cloud folder — use “Sync now”.")
+		}
+	}
+	verdict := "pending"
+	if ret.Original == "keep" {
+		verdict = "keep"
+	} else if len(reasons) == 0 {
+		verdict = "ready"
+	}
+	return Shred{verdict, steps, reasons}
+}
+
+// ---------------------------------------------------------------- cloud mirror
+var badChars = regexp.MustCompile(`[^\p{L}\p{N}_ .,&()'+-]`)
+
+func safeName(name string, limit int) string {
+	s := strings.Trim(badChars.ReplaceAllString(name, "_"), " .")
+	if s == "" {
+		s = "x"
+	}
+	if r := []rune(s); len(r) > limit {
+		s = string(r[:limit])
+	}
+	return s
+}
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// mirrorDoc copies a document's original into the mirror folder (OneDrive/iCloud) as
+// <tax year or year>/<type>/<date> - <title>.<ext>. Never deletes anything there.
+func mirrorDoc(q Q, docID int64) (string, error) {
+	root := mirrorDir()
+	if root == "" {
+		return "", nil
+	}
+	var title, storedPath string
+	var docType, docDate, taxYear, old sql.NullString
+	err := q.QueryRow("select title,stored_path,doc_type,doc_date,tax_year,mirror_path from documents where id=?", docID).
+		Scan(&title, &storedPath, &docType, &docDate, &taxYear, &old)
+	if err != nil {
+		return "", nil
+	}
+	src := filepath.Join(dataDir(), storedPath)
+	sst, err := os.Stat(src)
+	if err != nil {
+		return "", nil
+	}
+	folder := "Undated"
+	if taxyTypes[docType.String] && taxYear.String != "" {
+		folder = strings.ReplaceAll(taxYear.String, "/", "-")
+	} else if len(docDate.String) >= 4 {
+		folder = docDate.String[:4]
+	}
+	ext := filepath.Ext(storedPath)
+	dt := docType.String
+	if dt == "" {
+		dt = "Other"
+	}
+	dd := docDate.String
+	if dd == "" {
+		dd = "undated"
+	}
+	rel := filepath.Join(safeName(folder, 90), safeName(dt, 90), safeName(dd+" - "+title, 90)+ext)
+	withID := func(r string) string {
+		return strings.TrimSuffix(r, ext) + fmt.Sprintf(" (#%d)", docID) + ext
+	}
+	if old.String != "" && old.String != rel && fileExists(filepath.Join(root, old.String)) { // metadata changed: rename
+		dest := filepath.Join(root, rel)
+		if fileExists(dest) {
+			rel = withID(rel)
+			dest = filepath.Join(root, rel)
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.Rename(filepath.Join(root, old.String), dest); err != nil {
+			return "", err
+		}
+	} else {
+		dest := filepath.Join(root, rel)
+		if fileExists(dest) && old.String != rel { // name clash with a different document
+			rel = withID(rel)
+			dest = filepath.Join(root, rel)
+		}
+		if dst, err := os.Stat(dest); err != nil || dst.Size() != sst.Size() {
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				return "", err
+			}
+			tmp := filepath.Join(filepath.Dir(dest), "."+filepath.Base(dest)+".part") // hidden: sync clients skip half-written files
+			if err := copyFile(src, tmp); err != nil {
+				return "", err
+			}
+			if err := os.Rename(tmp, dest); err != nil {
+				return "", err
+			}
+		}
+	}
+	_, _ = q.Exec("update documents set mirror_path=? where id=?", rel, docID)
+	return rel, nil
+}
+
+// mirrorSafely is best effort: a full or offline cloud folder must never break scanning.
+func mirrorSafely(docID int64) {
+	if mirrorDir() == "" {
+		return
+	}
+	if _, err := mirrorDoc(DB, docID); err != nil {
+		_ = setSetting(DB, "mirror_error", nowStr()+" "+err.Error())
+	}
+}
+
+type SyncResult struct {
+	Synced int `json:"synced"`
+	Failed int `json:"failed"`
+	Error  any `json:"error"`
+}
+
+func mirrorSyncAll() SyncResult {
+	var ids []int64
+	if rows, err := DB.Query("select id from documents"); err == nil {
+		for rows.Next() {
+			var id int64
+			if rows.Scan(&id) == nil {
+				ids = append(ids, id)
+			}
+		}
+		rows.Close()
+	}
+	done, failed, last := 0, 0, ""
+	for _, id := range ids {
+		if _, err := mirrorDoc(DB, id); err != nil {
+			failed++
+			last = err.Error()
+		} else {
+			done++
+		}
+	}
+	msg := ""
+	if last != "" {
+		msg = nowStr() + " " + last
+	}
+	_ = setSetting(DB, "mirror_error", msg)
+	var e any
+	if last != "" {
+		e = last
+	}
+	return SyncResult{done, failed, e}
+}
+
+// ---------------------------------------------------------------- backup
+type BackupInfo struct {
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	Created  string `json:"created"`
+	CopiedTo any    `json:"copied_to"`
+}
+
+func makeBackup() (BackupInfo, error) {
+	started := nowStr()
+	outDir := sub("backups")
+	name := fmt.Sprintf("letterbox-backup-%s.zip", time.Now().UTC().Format("20060102-150405"))
+	target := filepath.Join(outDir, name)
+
+	snapDir, err := os.MkdirTemp("", "snap")
+	if err != nil {
+		return BackupInfo{}, err
+	}
+	defer os.RemoveAll(snapDir)
+	snap := filepath.Join(snapDir, "ukdocs.sqlite3")
+	if _, err := DB.Exec("vacuum into ?", snap); err != nil { // consistent snapshot, safe while the app runs
+		return BackupInfo{}, err
+	}
+	part := strings.TrimSuffix(target, ".zip") + ".part"
+	zf, err := os.Create(part)
+	if err != nil {
+		return BackupInfo{}, err
+	}
+	zw := zip.NewWriter(zf)
+	add := func(path, nameInZip string, deflate bool) error {
+		m := zip.Store
+		if deflate {
+			m = zip.Deflate
+		}
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: nameInZip, Method: m})
+		if err != nil {
+			return err
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = io.Copy(w, f)
+		return err
+	}
+	if err := add(snap, "ukdocs.sqlite3", true); err != nil {
+		return BackupInfo{}, err
+	}
+	root := dataDir()
+	_ = filepath.Walk(filepath.Join(root, "originals"), func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		ext := strings.ToLower(filepath.Ext(p)) // PDFs/JPEGs are already compressed: store, don't burn CPU
+		return add(p, filepath.ToSlash(rel), ext == ".txt" || ext == ".tif" || ext == ".tiff" || ext == ".bmp")
+	})
+	if err := zw.Close(); err != nil {
+		return BackupInfo{}, err
+	}
+	if err := zf.Close(); err != nil {
+		return BackupInfo{}, err
+	}
+	if err := os.Rename(part, target); err != nil { // atomic: never leave a half-written .zip that looks valid
+		return BackupInfo{}, err
+	}
+	old, _ := filepath.Glob(filepath.Join(outDir, "*-backup-*.zip"))
+	sort.Sort(sort.Reverse(sort.StringSlice(old)))
+	if keep := backupKeep(); len(old) > keep {
+		for _, o := range old[keep:] {
+			os.Remove(o)
+		}
+	}
+	var copied any
+	if cd := backupCopyDir(); cd != "" {
+		if err := os.MkdirAll(cd, 0o755); err != nil {
+			return BackupInfo{}, err
+		}
+		dst := filepath.Join(cd, name)
+		if err := copyFile(target, dst); err != nil {
+			return BackupInfo{}, err
+		}
+		copied = dst
+	}
+	st, _ := os.Stat(target)
+	_ = setSetting(DB, "last_backup", started)
+	detail := fmt.Sprintf("%d bytes", st.Size())
+	if copied != nil {
+		detail += fmt.Sprintf("; copied to %v", copied)
+	}
+	logEvent(DB, nil, name, "backup", detail)
+	return BackupInfo{name, st.Size(), started, copied}, nil
+}
+
+// ---------------------------------------------------------------- consume watcher
+func scanConsumeOnce(minAge time.Duration) int {
+	folder := sub("consume")
+	ents, err := os.ReadDir(folder)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, e := range ents {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		p := filepath.Join(folder, e.Name())
+		st, err := os.Stat(p)
+		if err != nil || time.Since(st.ModTime()) < minAge {
+			continue
+		}
+		if _, err := ingestFile(p, e.Name(), "consume folder"); err != nil {
+			failed := filepath.Join(folder, "failed")
+			_ = os.MkdirAll(failed, 0o755)
+			_ = os.Rename(p, filepath.Join(failed, e.Name()))
+			continue
+		}
+		os.Remove(p)
+		n++
+	}
+	return n
+}
+
+func startWatcher(stop <-chan struct{}) {
+	go func() {
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				scanConsumeOnce(2 * time.Second)
+			}
+		}
+	}()
+}
+
+var errNotFound = errors.New("not found")

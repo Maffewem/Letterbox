@@ -1,0 +1,14 @@
+data/
+demo-data/
+mirror/
+cloud-status/
+rclone/
+restore/
+.env
+.claude/
+*.sqlite3*
+*.zip
+data/
+*.test
+/letterbox
+*.test

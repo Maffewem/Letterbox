@@ -97,6 +97,8 @@ All settings are environment variables (see `.env.example`).
 Add documents by drag-and-drop, the Upload button, the phone camera, email, or by dropping files in `<data>/consume/`
 (point your scanner's "scan to folder" at it).
 
+Uploads return as soon as the files have arrived. Letterbox then reads them in the background, four at a time, and the progress box shows each file's stage (waiting, reading the text, filing, added) with a timer. You can carry on using the app, or reload the page, and the progress is still there.
+
 ## What's UK-specific
 
 * **Dates** read day-first (03/04/2025 = 3 April); "3rd March 2026" style too.

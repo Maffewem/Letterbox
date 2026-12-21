@@ -53,7 +53,7 @@ func upload(h http.Handler, name, text string) map[string]any {
 	h.ServeHTTP(rec, req)
 	var out map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
-	return out["results"].([]any)[0].(map[string]any)
+	return waitJob(h, out)["results"].([]any)[0].(map[string]any)
 }
 
 func TestUploadSearchAndDuplicate(t *testing.T) {
@@ -174,9 +174,12 @@ func TestConcurrentUploadsAllLand(t *testing.T) {
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != 200 {
+	if rec.Code != 202 {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
+	var started map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &started)
+	waitJob(h, started)
 	_, m := call(h, "GET", "/api/meta", nil)
 	if m["totals"].(map[string]any)["docs"].(float64) != 24 {
 		t.Fatalf("lost documents under concurrency: %v", m["totals"])

@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -179,6 +178,8 @@ func newServer(index []byte) http.Handler {
 		_, _ = w.Write(index)
 	})
 	m.HandleFunc("POST /api/documents", s.upload)
+	m.HandleFunc("GET /api/jobs", s.listJobs)
+	m.HandleFunc("GET /api/jobs/{id}", s.getJob)
 	m.HandleFunc("GET /api/documents", s.listDocs)
 	m.HandleFunc("POST /api/documents/bulk", s.bulk)
 	m.HandleFunc("GET /api/documents/{id}", s.getDoc)
@@ -219,6 +220,8 @@ func pathID(r *http.Request) (int64, bool) {
 }
 
 // ---------------------------------------------------------------- upload
+// upload only receives the files. Reading them happens in a background job (see jobs.go);
+// the response carries the job so the browser can follow each file's progress.
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(16 << 20); err != nil { // beyond 16MB parts spill to disk
 		httpErr(w, 422, "bad upload: "+err.Error())
@@ -232,31 +235,30 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	combine := truthy(r.FormValue("combine"))
 	enhance := truthy(r.FormValue("enhance"))
-	tmp, err := os.MkdirTemp(sub("tmp"), "up")
+	dir, err := os.MkdirTemp(sub("tmp"), "job")
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}
-	defer os.RemoveAll(tmp)
-	type saved struct {
-		path, name string
-		batch      int // 1-based index into batches; 0 = a normal upload
-	}
-	var files, zips []saved
+	j := &Job{ID: newJobID(), Created: time.Now(), dir: dir}
+	var singles []*jobItem
+	allImg := true
 	for i, h := range headers {
 		name := h.Filename
 		if name == "" {
 			name = "file"
 		}
-		p := filepath.Join(tmp, fmt.Sprintf("%d-%s", i, filepath.Base(name)))
+		p := filepath.Join(dir, fmt.Sprintf("%d-%s", i, filepath.Base(name)))
 		in, err := h.Open()
 		if err != nil {
+			os.RemoveAll(dir)
 			httpErr(w, 500, err.Error())
 			return
 		}
 		out, err := os.Create(p)
 		if err != nil {
 			in.Close()
+			os.RemoveAll(dir)
 			httpErr(w, 500, err.Error())
 			return
 		}
@@ -264,150 +266,29 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		in.Close()
 		out.Close()
 		if err != nil {
+			os.RemoveAll(dir)
 			httpErr(w, 500, err.Error())
 			return
 		}
-		if strings.EqualFold(filepath.Ext(name), ".zip") {
-			zips = append(zips, saved{p, name, 0})
-		} else {
-			files = append(files, saved{p, name, 0})
-		}
-	}
-	if enhance { // camera scans: straighten, crop to the page, even out the light
-		for i, f := range files {
-			if imageExt[strings.ToLower(filepath.Ext(f.name))] {
-				q := strings.TrimSuffix(f.path, filepath.Ext(f.path)) + "-clean.jpg"
-				if cleanPhoto(f.path, q) == nil { // never lose a scan because tidying failed
-					files[i] = saved{q, strings.TrimSuffix(f.name, filepath.Ext(f.name)) + ".jpg", 0}
-				}
-			}
-		}
-	}
-	allImg := len(files) > 0
-	for _, f := range files {
-		if !imageExt[strings.ToLower(filepath.Ext(f.name))] {
+		ext := strings.ToLower(filepath.Ext(name))
+		if !imageExt[ext] {
 			allImg = false
 		}
+		singles = append(singles, &jobItem{Name: name, Stage: "queued", paths: []string{p}, enhance: enhance, Zip: ext == ".zip"})
 	}
-	if combine && allImg {
-		merged := filepath.Join(tmp, "combined.pdf")
+	if combine && allImg && len(singles) > 0 { // several page photos become one multi-page PDF
 		var ps []string
-		for _, f := range files {
-			ps = append(ps, f.path)
+		for _, it := range singles {
+			ps = append(ps, it.paths...)
 		}
-		if err := imagesToPDF(ps, merged); err != nil {
-			httpErr(w, 500, err.Error())
-			return
-		}
-		files = []saved{{merged, "Scan " + time.Now().Format("2006-01-02 1504") + ".pdf", 0}}
+		singles = []*jobItem{{Name: "Scan " + time.Now().Format("2006-01-02 1504") + ".pdf", Stage: "queued", paths: ps, enhance: enhance, combine: true}}
 	}
-	// zips: each becomes an import batch, held apart until you have sorted it
-	type batchInfo struct {
-		Name    string    `json:"name"`
-		ID      int64     `json:"id"`
-		Added   int       `json:"added"`
-		Dup     int       `json:"duplicates"`
-		Failed  int       `json:"failed"`
-		Skipped []zipSkip `json:"skipped"`
-		Error   string    `json:"error,omitempty"`
+	for i, it := range singles {
+		it.ID = i
 	}
-	var batches []*batchInfo
-	for zi, z := range zips {
-		bi := &batchInfo{Name: z.name, Skipped: []zipSkip{}}
-		batches = append(batches, bi)
-		dir := filepath.Join(tmp, fmt.Sprintf("zip%d", zi))
-		_ = os.MkdirAll(dir, 0o755)
-		paths, names, sk, err := expandZip(z.path, dir)
-		if err != nil {
-			bi.Error = err.Error()
-			continue
-		}
-		if sk != nil {
-			bi.Skipped = sk
-		}
-		if len(paths) == 0 {
-			bi.Error = "no documents found in this zip"
-			continue
-		}
-		for i := range paths {
-			files = append(files, saved{paths[i], names[i], len(batches)})
-		}
-	}
-	// ingest up to 4 files at once (poppler/tesseract are separate processes); results keep upload order
-	results := make([]map[string]any, len(files))
-	errs := make([]error, len(files))
-	sem := make(chan struct{}, 4)
-	var wg sync.WaitGroup
-	for i, f := range files {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(i int, f saved) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			res, err := ingestFile(f.path, f.name, "upload")
-			var ie IngestError
-			switch {
-			case err == nil:
-				results[i] = map[string]any{"name": f.name, "id": res.ID, "duplicate": res.Duplicate}
-			case asIngestErr(err, &ie):
-				results[i] = map[string]any{"name": f.name, "error": ie.Msg}
-			default:
-				errs[i] = err
-			}
-		}(i, f)
-	}
-	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			httpErr(w, 500, err.Error())
-			return
-		}
-	}
-	// create the batches and put the new documents in them
-	for bn, bi := range batches {
-		if bi.Error != "" {
-			continue
-		}
-		var ids []int64
-		for i, f := range files {
-			if f.batch != bn+1 {
-				continue
-			}
-			switch {
-			case results[i]["error"] != nil:
-				bi.Failed++
-				bi.Skipped = append(bi.Skipped, zipSkip{f.name, str(results[i]["error"])})
-			case results[i]["duplicate"] == true:
-				bi.Dup++
-			default:
-				ids = append(ids, results[i]["id"].(int64))
-			}
-		}
-		bi.Added = len(ids)
-		if len(ids) == 0 {
-			bi.Error = "everything in this zip was already in Letterbox"
-			continue
-		}
-		label := strings.TrimSuffix(bi.Name, filepath.Ext(bi.Name))
-		err := tx(DB, func(t *sql.Tx) error {
-			name := uniqueCollectionName(t, "Import: "+label+" · "+time.Now().Format("2 Jan 2006"))
-			cid, err := createCollection(t, name, "batch", fmt.Sprintf("From %s, %s", bi.Name, time.Now().Format("2 Jan 2006 15:04")))
-			if err != nil {
-				return err
-			}
-			bi.ID, bi.Name = cid, name
-			for _, id := range ids {
-				addToCollection(t, cid, id)
-			}
-			logEvent(t, nil, name, "zip imported", fmt.Sprintf("%d added, %d already stored, %d left out", len(ids), bi.Dup, len(bi.Skipped)))
-			return nil
-		})
-		if err != nil {
-			httpErr(w, 500, err.Error())
-			return
-		}
-	}
-	writeJSON(w, 200, map[string]any{"results": results, "batches": batches})
+	j.items = singles
+	j.start()
+	writeJSON(w, 202, j.snapshot())
 }
 
 func asIngestErr(err error, out *IngestError) bool {

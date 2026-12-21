@@ -120,6 +120,17 @@ func TestKeepUntil(t *testing.T) {
 	eq(t, "will", keepUntil("Will / Power of attorney", "2020-01-09", "", ""), "")
 }
 
+func TestFinanceAgreementIsNotABankStatement(t *testing.T) {
+	txt := "Hire Purchase Agreement regulated by the Consumer Credit Act 1974\nCash price £18,500.00  Deposit £2,000.00\nAmount of credit £16,500.00\nRepresentative APR 7.9%\nTotal amount payable £22,190.00\n48 monthly payments of £312.40\nDirect Debit mandate: Sort code 20-00-00 Account number 12345678\nVehicle registration AB12 CDE"
+	if a := analyse(txt, "agreement.pdf", time.Now()); a.DocType != "Loan / finance agreement" {
+		t.Fatalf("got %q", a.DocType)
+	}
+	// a real bank statement must stay a bank statement
+	if a := analyse(samples["bank"], "s.pdf", time.Now()); a.DocType != "Bank statement" {
+		t.Fatalf("bank statement became %q", a.DocType)
+	}
+}
+
 func TestIDDocuments(t *testing.T) {
 	today := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
 	has := func(a Analysis, s string) bool {

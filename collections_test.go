@@ -29,7 +29,7 @@ func uploadZip(h http.Handler, name string, files map[string]string) map[string]
 	h.ServeHTTP(rec, req)
 	var out map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
-	return out
+	return waitJob(h, out)
 }
 
 func TestZipImportHeldBatchAndCollections(t *testing.T) {
@@ -154,8 +154,37 @@ func TestBadZip(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	var out map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	out = waitJob(h, out)
 	b := out["batches"].([]any)[0].(map[string]any)
-	if rec.Code != 200 || b["error"] == nil {
+	if rec.Code != 202 || b["error"] == nil {
 		t.Fatalf("bad zip should be reported, not crash: %d %v", rec.Code, out)
+	}
+}
+
+func TestUploadReturnsAtOnceAndJobIsListed(t *testing.T) {
+	h := setup(t)
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("files", "gas.txt")
+	fw.Write([]byte(samples["gas"]))
+	mw.Close()
+	req := httptest.NewRequest("POST", "/api/documents", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var started map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &started)
+	items, _ := started["items"].([]any)
+	if rec.Code != 202 || started["id"] == nil || len(items) != 1 || items[0].(map[string]any)["name"] != "gas.txt" {
+		t.Fatalf("upload should answer at once with the job: %d %v", rec.Code, started)
+	}
+	waitJob(h, started)
+	code, l := call(h, "GET", "/api/jobs?ids="+started["id"].(string), nil)
+	js, _ := l["jobs"].([]any)
+	if code != 200 || len(js) != 1 || js[0].(map[string]any)["items"].([]any)[0].(map[string]any)["stage"] != "done" {
+		t.Fatalf("finished job should be listed as done: %v", l)
+	}
+	if code, _ := call(h, "GET", "/api/jobs/nope", nil); code != 404 {
+		t.Fatal("unknown job should be 404")
 	}
 }

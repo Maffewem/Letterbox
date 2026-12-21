@@ -11,9 +11,12 @@
 #sug{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:30;overflow:hidden;display:none;max-height:70vh;overflow-y:auto}
 #sug h4{margin:0;padding:8px 12px 2px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
 #sug a{display:flex;gap:8px;align-items:center;padding:9px 12px;cursor:pointer;color:var(--ink)}#sug a:hover,#sug a.sel{background:var(--chip)}
-#up{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;width:min(440px,calc(100% - 24px));background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:45}
-#up .trk{height:6px;border-radius:99px;background:var(--chip);margin-top:8px;overflow:hidden}#up .trk i{display:block;height:100%;background:var(--brand);width:0;transition:width .2s}
-#up .trk.busy i{width:100%!important;animation:pulse 1.1s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}
+#up{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;width:min(460px,calc(100% - 24px));max-height:46vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:45}
+#up .uh{display:flex;align-items:center;gap:8px;font-weight:600}#up .uh span{flex:1}#up .uh button{border:0;background:var(--chip);color:inherit;border-radius:8px;padding:2px 9px;cursor:pointer}
+#up .ur{margin-top:9px}#up .ur .top{display:flex;gap:8px;font-size:13px}#up .ur .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#up .ur .st{color:var(--mute);white-space:nowrap}
+#up .ur.ok .st{color:var(--ok,#2a9d5c)}#up .ur.bad .st{color:var(--bad,#d1453b)}#up .ur.bad .why{font-size:12px;color:var(--bad,#d1453b);margin-top:2px}
+#up .trk{height:5px;border-radius:99px;background:var(--chip);margin-top:5px;overflow:hidden}#up .trk i{display:block;height:100%;background:var(--brand);width:0;transition:width .25s}
+#up .trk.busy i{width:100%!important;animation:pulse 1.1s ease-in-out infinite}#up .ur.ok .trk i,#up .ur.bad .trk i{width:100%}#up .ur.bad .trk i{background:var(--bad,#d1453b)}@keyframes pulse{50%{opacity:.35}}
 .selbar{position:fixed;left:0;right:0;bottom:0;z-index:12;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:0 -6px 20px rgba(0,0,0,.18)}
 .selbar input{width:140px;flex:1 1 120px;max-width:200px}.selbar .btn{min-height:40px;padding:6px 12px}.selbar input{padding:8px 10px!important}
 .doc.picked{outline:3px solid var(--brand);outline-offset:-3px}.doc{position:relative}
@@ -535,34 +538,67 @@ function xhrPost(url,fd,onp){return new Promise((res,rej)=>{const x=new XMLHttpR
   x.upload.onprogress=e=>e.lengthComputable&&onp(e.loaded/e.total);
   x.onload=()=>x.status>=200&&x.status<300?res(x.response):rej(new Error((x.response&&(x.response.detail&&x.response.detail.message||x.response.detail))||x.statusText||'Upload failed'));
   x.onerror=()=>rej(new Error('Network error — is the server reachable?'));x.send(fd)})}
-function upBar(title,sub,pct,busy){const u=$('#up');u.classList.remove('hide');
-  u.innerHTML=`<b>${esc(title)}</b><div class="small mute" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sub)}</div><div class="trk ${busy?'busy':''}"><i style="width:${Math.round(pct*100)}%"></i></div>`}
-let uploading=false;
+/* Uploads: the browser only has to send the files; the server reads them in the background and each row follows its own file. */
+const STAGE={queued:'Waiting its turn',preparing:'Tidying the photo…',unpacking:'Unpacking the zip…',reading:'Reading the text…',filing:'Filing…',done:'Added',duplicate:'Already stored',error:'Problem'};
+let tray=[],trayN=0,trayTimer=null,trayClock=null,trayHide=null,trayStat={ok:0,dup:0,bad:0,first:false,batches:[]};
+const FIN=r=>r.stage==='done'||r.stage==='duplicate'||r.stage==='error';
+function rowText(r){
+  if(r.stage==='up')return `Uploading ${Math.round((r.pct||0)*100)}%`;
+  const t=Math.max(0,Math.round((Date.now()-(r.since||Date.now()))/1000)),el=t>=5&&!FIN(r)&&r.stage!=='queued'?` · ${t>=60?Math.floor(t/60)+' min '+(t%60)+'s':t+'s'}`:'';
+  if(r.zip&&r.total&&!FIN(r))return `Reading ${r.finished} of ${r.total} files${el}`;
+  if(r.zip&&r.stage==='done'&&r.batch)return `${r.batch.added} added`+(r.batch.duplicates?`, ${r.batch.duplicates} already stored`:'');
+  return (STAGE[r.stage]||r.stage)+el}
+function trayDraw(){const u=$('#up');if(!tray.length){u.classList.add('hide');return}
+  u.classList.remove('hide');const fin=tray.filter(FIN).length,all=fin===tray.length,bad=tray.filter(r=>r.stage==='error').length;
+  u.innerHTML=`<div class="uh"><span>${all?(bad?`Finished — ${bad} problem${bad>1?'s':''}`:'All done'):`Reading ${fin+1>tray.length?tray.length:fin+1} of ${tray.length}`}</span>${all?'<button onclick="trayClose()" aria-label="Close">Close</button>':''}</div>`+
+  tray.map(r=>{const cls=r.stage==='done'||r.stage==='duplicate'?'ok':r.stage==='error'?'bad':'';
+    const bar=r.stage==='up'?`<div class="trk"><i style="width:${Math.round((r.pct||0)*100)}%"></i></div>`:`<div class="trk ${FIN(r)||r.stage==='queued'?'':'busy'}"><i style="width:${FIN(r)?100:0}%"></i></div>`;
+    return `<div class="ur ${cls}"><div class="top"><span class="nm">${esc(r.name)}</span><span class="st">${esc(rowText(r))}</span></div>${bar}${r.stage==='error'&&r.error?`<div class="why">${esc(r.error)}</div>`:''}</div>`}).join('')}
+function trayClose(){tray=[];trayStat={ok:0,dup:0,bad:0,first:false,batches:[]};clearTimeout(trayHide);trayDraw()}
+function applyItem(r,it,j){if(r.stage!==it.stage)r.since=Date.now();Object.assign(r,{stage:it.stage,error:it.error,docId:it.doc_id,zip:it.zip,total:it.total,finished:it.finished,batch:it.batch||r.batch});
+  if(j&&j.done&&it.batch)r.batch=it.batch}
+function trayPoll(){if(trayTimer)return;trayTimer=setTimeout(async function tick(){
+    trayTimer=null;const live=tray.filter(r=>r.job&&!FIN(r));
+    if(live.length){const ids=[...new Set(live.map(r=>r.job))];
+      try{const {jobs}=await api('/api/jobs?ids='+ids.join(','));const by=Object.fromEntries(jobs.map(j=>[j.id,j]));
+        for(const r of live){const j=by[r.job];if(!j){r.stage='error';r.error='Letterbox lost track of this upload (it may have restarted). Check Documents, or add it again.';continue}
+          const it=j.items[r.item];if(it)applyItem(r,it,j)}}catch{}
+      await trayDoneRows()}
+    trayDraw();
+    if(tray.some(r=>!FIN(r)))trayTimer=setTimeout(tick,tray.some(r=>r.stage==='reading'||r.stage==='filing')?900:1400)},400)}
+async function trayDoneRows(){let changed=false;
+  for(const r of tray){if(!FIN(r)||r.counted)continue;r.counted=true;changed=true;
+    if(r.stage==='error')trayStat.bad++;else if(r.stage==='duplicate')trayStat.dup++;else{trayStat.ok++;if(r.zip&&r.batch&&r.batch.id)trayStat.batches.push(r.batch)}
+    if(r.verify&&r.stage==='done'&&r.docId)await api('/api/documents/'+r.docId,{method:'PATCH',json:{verified:true}}).catch(()=>{})}
+  if(!changed)return;
+  state.meta=await api('/api/meta');
+  if(!trayStat.first&&trayStat.ok&&!trayStat.batches.length&&!tray.some(r=>r.zip)){trayStat.first=true;state.f.reviewed='false';state.q='';$('#q').value='';go('docs')}   // first one is on screen straight away
+  else if(state.v==='docs'&&!$('#drawer').classList.contains('on'))docs();else if(state.v==='home')home();
+  if(tray.every(FIN)&&!tray.some(r=>r.stage==='up')){const s=trayStat,sk=s.skipped||0;
+    toast(`${s.ok} added`+(s.dup?`, ${s.dup} already stored`:'')+(sk?`, ${sk} unsupported skipped`:'')+(s.bad?`. ${s.bad} had a problem`:''));
+    if(s.batches.length){state.imp=s.batches;s.batches=[];go('collections')}
+    if(!s.bad){clearTimeout(trayHide);trayHide=setTimeout(()=>{if(tray.every(FIN))trayClose()},7000)}}}
 async function upload(files,opt={}){
   files=[...files];const skipped=files.filter(f=>!OKEXT.test(f.name)&&!f.name.startsWith('.')).length;
   files=files.filter(f=>OKEXT.test(f.name));
-  if(!files.length){if(skipped)toast(`${skipped} file(s) skipped — Letterbox takes PDF, JPG, PNG, TIFF, WebP and TXT.`);return}
-  if(uploading)return toast('Still adding the last batch — try again in a moment.');
+  if(!files.length){if(skipped)toast(`${skipped} file(s) skipped — Letterbox takes PDF, JPG, PNG, TIFF, WebP, TXT and ZIP.`);return}
   const imgs=files.length>1&&files.every(f=>/\.(png|jpe?g|tiff?|webp)$/i.test(f.name));
   const combine=opt.combine||(imgs&&confirm(`Combine these ${files.length} images into one multi-page PDF?\n(OK = one document, Cancel = separate documents)`));
-  const jobs=combine?[files]:files.map(f=>[f]);let ok=0,dup=0;const bad=[],batches=[];uploading=true;
-  try{
-    for(let k=0;k<jobs.length;k++){
-      const job=jobs[k],name=combine?`${job.length} pages`:job[0].name,head=jobs.length>1?`Adding ${k+1} of ${jobs.length}`:'Adding document';
-      const fd=new FormData();job.forEach(f=>fd.append('files',f));fd.append('combine',!!combine);fd.append('enhance',!!opt.enhance);
-      upBar(head,name+' · uploading',0);
-      try{const r=await xhrPost('/api/documents',fd,p=>p>=1?upBar(head,name+' · reading the text…',1,true):upBar(head,name+' · uploading',p));
-        r.results.forEach(x=>x.error?bad.push(x):x.duplicate?dup++:ok++);(r.batches||[]).forEach(b=>batches.push(b));
-        if(opt.verify)for(const x of r.results)if(x.id&&!x.error&&!x.duplicate)await api('/api/documents/'+x.id,{method:'PATCH',json:{verified:true}}).catch(()=>{})}
-      catch(e){bad.push({name,error:e.message})}
-      if(k===0&&ok&&!batches.length){state.f.reviewed='false';state.q='';$('#q').value='';go('docs')}   // first one is already on screen
-      else if(ok&&state.v==='docs'&&!$('#drawer').classList.contains('on')){state.meta=await api('/api/meta');docs()}
-    }
-  }finally{uploading=false;$('#up').classList.add('hide')}
-  if(batches.length){state.imp=batches;go('collections')}
-  toast(`${ok} added`+(dup?`, ${dup} already stored`:'')+(skipped?`, ${skipped} unsupported skipped`:'')+(bad.length?`. Problem: ${bad[0].name} — ${bad[0].error}`:''));
-  state.meta=await api('/api/meta');if(state.v==='home')home();else if(state.v==='docs'&&!ok)docs()
-}
+  const jobs=combine?[files]:files.map(f=>[f]);
+  if(tray.every(FIN)){tray=[];trayStat={ok:0,dup:0,bad:0,first:false,batches:[]}}
+  trayStat.skipped=(trayStat.skipped||0)+skipped;clearTimeout(trayHide);
+  const rows=jobs.map(job=>({k:++trayN,name:combine?`${job.length} pages, one PDF`:job[0].name,stage:'up',pct:0,since:Date.now(),verify:!!opt.verify}));
+  tray.push(...rows);trayDraw();
+  for(let k=0;k<jobs.length;k++){const row=rows[k],fd=new FormData();jobs[k].forEach(f=>fd.append('files',f));fd.append('combine',!!combine);fd.append('enhance',!!opt.enhance);
+    try{const j=await xhrPost('/api/documents',fd,p=>{row.pct=p;trayDraw()});
+      row.job=j.id;row.item=0;row.pct=1;applyItem(row,j.items[0],j);row.since=Date.now();
+    }catch(e){row.stage='error';row.error=e.message}
+    trayDraw();trayPoll()}
+  trayPoll()}
+async function resumeJobs(){try{const {jobs}=await api('/api/jobs?active=1');if(!jobs.length)return;
+  for(const j of jobs)j.items.forEach((it,i)=>{const r={k:++trayN,name:it.name,job:j.id,item:i,stage:it.stage,since:Date.now()};applyItem(r,it,j);tray.push(r)});
+  trayDraw();trayPoll()}catch{}}
+if(!trayClock)trayClock=setInterval(()=>{if(tray.length&&tray.some(r=>!FIN(r)&&r.stage!=='up'))trayDraw()},1000);
 $('#pick').onchange=e=>{upload(e.target.files);e.target.value=''};
 async function filesFromDrop(dt){
   const items=[...(dt.items||[])],ents=items.map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);   // read synchronously: items die after the event
@@ -798,7 +834,7 @@ async function applyRule(id){const q=id?'rule_id='+id+'&':'';const d=await api('
   if(!confirm(`${d.matched} document(s) match; ${d.changed} would change (tags are added; sender/type only filled in where empty).\n\nExamples:\n• ${d.examples.join('\n• ')}\n\nApply?`))return;
   const r=await api('/api/rules/apply?'+q+'dry_run=false',{method:'POST'});toast(`${r.changed} document(s) updated`);state.meta=await api('/api/meta')}
 
-route();
+route();resumeJobs();
 </script>
 </body>
 </html>

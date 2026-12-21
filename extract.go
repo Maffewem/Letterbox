@@ -58,6 +58,9 @@ func run(timeout time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
+	// tesseract starts one OpenMP thread per CPU; with several files read at once that thrashes a small
+	// machine, so keep each OCR process to one thread (the files themselves run in parallel).
+	cmd.Env = append(os.Environ(), "OMP_THREAD_LIMIT=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

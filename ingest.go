@@ -79,6 +79,16 @@ func docIDBySHA(sha string) (int64, bool) {
 
 // ingestFile stores, OCRs, classifies and indexes one file.
 func ingestFile(src, originalName, source string) (IngestResult, error) {
+	return ingestFileStage(src, originalName, source, nil)
+}
+
+// ingestFileStage is ingestFile that reports where it is ("reading", "filing") so uploads can show progress.
+func ingestFileStage(src, originalName, source string, stage func(string)) (IngestResult, error) {
+	at := func(s string) {
+		if stage != nil {
+			stage(s)
+		}
+	}
 	if originalName == "" {
 		originalName = filepath.Base(src)
 	}
@@ -108,6 +118,7 @@ func ingestFile(src, originalName, source string) (IngestResult, error) {
 	if err := copyFile(src, dest); err != nil {
 		return IngestResult{}, err
 	}
+	at("reading")
 	thumbRel := filepath.Join("thumbs", sha+".png")
 	sub("thumbs")
 	thumbDone := make(chan bool, 1) // the thumbnail renders while the text is extracted
@@ -123,6 +134,7 @@ func ingestFile(src, originalName, source string) (IngestResult, error) {
 	if okThumb {
 		thumb = thumbRel
 	}
+	at("filing")
 	a := analyse(ex.Text, originalName, time.Now())
 	res, err := insertDoc(a, ex, sha, originalName, ext, rel, thumb, source)
 	if err != nil {

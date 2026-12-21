@@ -157,6 +157,9 @@ func insertDoc(a Analysis, ex Extracted, sha, originalName, ext, rel, thumb, sou
 	var res IngestResult
 	err := tx(DB, func(t *sql.Tx) error {
 		ev := evaluate(loadRules(t, 0), haystack(a.Title, originalName, ex.Text))
+		if a.Correspondent == "" && ev.Correspondent == "" { // a sender you have saved before
+			ev.Correspondent = knownSender(t, ex.Text)
+		}
 		if ev.Correspondent != "" || ev.DocType != "" {
 			if ev.Correspondent != "" {
 				a.Correspondent = ev.Correspondent

@@ -1262,6 +1262,17 @@ func reanalyseDoc(t Q, id int64) error {
 		return errNotFound
 	}
 	a := analyse(str(rows[0]["content"]), str(rows[0]["original_name"]), time.Now())
+	if a.Correspondent == "" {
+		if k := knownSender(t, str(rows[0]["content"])); k != "" {
+			a.Correspondent = k
+			var d time.Time
+			has := false
+			if a.DocDate != "" {
+				d, has = parseDay(a.DocDate)
+			}
+			a.Title = buildTitle(k, a.DocType, d, has, a.TaxYear, str(rows[0]["original_name"]))
+		}
+	}
 	var corr, dd, due, ty, ref, amt any
 	if a.Correspondent != "" {
 		cid, err := getOrCreate(t, "correspondents", a.Correspondent)

@@ -229,3 +229,33 @@ func TestPreContractCreditInformation(t *testing.T) {
 		t.Fatalf("amount %v", a.Amount)
 	}
 }
+
+func TestSenderWithoutKeywordWords(t *testing.T) {
+	now := time.Now()
+	// no "Bank"/"Ltd" anywhere: the letterhead and the website say who it is
+	a := analyse("Brightwell Heating\n12 High Street, Leeds LS1 4AB\nwww.brightwellheating.co.uk\nInvoice for boiler service\nAmount due £120.00", "i.pdf", now)
+	if a.Correspondent != "Brightwell Heating" {
+		t.Fatalf("letterhead: %q", a.Correspondent)
+	}
+	// a labelled line
+	a = analyse("Tenancy agreement\nLandlord: Harcourt & Pyle Lettings\nTenant: A Smith\nassured shorthold tenancy", "t.pdf", now)
+	if a.Correspondent != "Harcourt & Pyle Lettings" {
+		t.Fatalf("labelled: %q", a.Correspondent)
+	}
+	// generic headings are not companies
+	if a := analyse("Contact Details\nImportant Information\nPage 1 of 2\nplease keep this safe", "x.pdf", now); a.Correspondent != "" {
+		t.Fatalf("junk sender %q", a.Correspondent)
+	}
+}
+
+func TestSavedSendersAreRecognised(t *testing.T) {
+	h := setup(t)
+	first := upload(h, "a.txt", "Welcome pack\nYour Zebra Lending loan\nsome text about borrowing")
+	id := itoa(int(first["id"].(float64)))
+	call(h, "PATCH", "/api/documents/"+id, map[string]any{"correspondent": "Zebra Lending"})
+	second := upload(h, "b.txt", "Annual summary\nZebra Lending wrote to you about your repayments of £90.00 a month")
+	_, d := call(h, "GET", "/api/documents/"+itoa(int(second["id"].(float64))), nil)
+	if d["correspondent"] != "Zebra Lending" {
+		t.Fatalf("a sender you saved once should be recognised next time: %v", d["correspondent"])
+	}
+}

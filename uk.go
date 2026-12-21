@@ -361,47 +361,6 @@ func detectCorrespondent(text string) string {
 	return orgName(text)
 }
 
-// orgRe finds company names written the usual way: capitalised words ending in Finance, Bank, Energy, Ltd...
-var orgRe = regexp.MustCompile(`\b((?:[A-Z][A-Za-z&'’\-]+ ){1,3}(?:Finance|Bank|Building Society|Insurance|Assurance|Energy|Water|Gas|Power|Telecom|Mobile|Broadband|Housing|Homes|Estates|Motors|Leasing|Credit Union|Healthcare|Solicitors|Limited|Ltd|LLP|PLC|plc))\b`)
-
-// tradingAsRe: the name a lender or shop actually goes by.
-var tradingAsRe = regexp.MustCompile(`(?i:trading as|t/a)\s+([A-Z][A-Za-z&'’\-]+(?: [A-Z][A-Za-z&'’\-]+){0,3})`)
-
-var orgStop = map[string]bool{"The": true, "Your": true, "Our": true, "This": true, "That": true, "Any": true, "Each": true, "Dear": true,
-	"Consumer": true, "Financial": true, "Citizens": true, "Trading": true, "Standards": true, "Credit": true, "With": true, "From": true, "And": true}
-
-// orgName is the fallback sender: the company name the document mentions most (first one wins a tie).
-func orgName(text string) string {
-	if len(text) > 30000 {
-		text = text[:30000]
-	}
-	if m := tradingAsRe.FindStringSubmatch(text); m != nil { // "NIIB Group Limited trading as Northridge Finance"
-		return strings.TrimSpace(m[1])
-	}
-	count, first := map[string]int{}, map[string]int{}
-	for _, m := range orgRe.FindAllStringSubmatchIndex(text, -1) {
-		words := strings.Fields(text[m[2]:m[3]])
-		for len(words) > 1 && orgStop[words[0]] {
-			words = words[1:]
-		}
-		if len(words) < 2 || orgStop[words[0]] {
-			continue
-		}
-		n := strings.Join(words, " ")
-		count[n]++
-		if _, ok := first[n]; !ok {
-			first[n] = m[0]
-		}
-	}
-	best := ""
-	for n, c := range count {
-		if best == "" || c > count[best] || c == count[best] && first[n] < first[best] {
-			best = n
-		}
-	}
-	return best
-}
-
 // ---------------------------------------------------------------- document types
 type docType struct {
 	name         string

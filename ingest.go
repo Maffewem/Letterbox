@@ -123,7 +123,7 @@ func ingestFileStage(src, originalName, source string, stage func(string)) (Inge
 	sub("thumbs")
 	thumbDone := make(chan bool, 1) // the thumbnail renders while the text is extracted
 	go func() { thumbDone <- makeThumbnail(dest, filepath.Join(dataDir(), thumbRel)) }()
-	ex, err := extractText(dest)
+	ex, err := extractQuick(dest) // skim now; the deep-read worker finishes scanned pages later
 	okThumb := <-thumbDone
 	if err != nil {
 		os.Remove(dest)
@@ -147,6 +147,9 @@ func ingestFileStage(src, originalName, source string, stage func(string)) (Inge
 		return IngestResult{}, err
 	}
 	mirrorSafely(res.ID)
+	if ex.Partial {
+		kickDeep()
+	}
 	return res, nil
 }
 
@@ -197,10 +200,10 @@ func insertDoc(a Analysis, ex Extracted, sha, originalName, ext, rel, thumb, sou
 			amount = *a.Amount
 		}
 		r, err := t.Exec(`insert into documents(title,content,sha256,original_name,mime,stored_path,thumb_path,pages,added,
-			doc_date,due_date,tax_year,correspondent_id,doc_type,amount,reference,ocr_method,uk_meta,source)
-			values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			doc_date,due_date,tax_year,correspondent_id,doc_type,amount,reference,ocr_method,uk_meta,source,deep)
+			values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			a.Title, ex.Text, sha, originalName, mimeFor(ext), rel, thumbV, ex.Pages, nowStr(), docDate, due, ty,
-			corr, a.DocType, amount, ref, ex.Method, string(meta), source)
+			corr, a.DocType, amount, ref, ex.Method, string(meta), source, b2i(ex.Partial))
 		if err != nil {
 			return err
 		}
@@ -600,3 +603,10 @@ func startWatcher(stop <-chan struct{}) {
 }
 
 var errNotFound = errors.New("not found")
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

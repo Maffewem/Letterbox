@@ -313,7 +313,7 @@ async function docs(){
   const r=await api('/api/documents?'+p);if(my!==dseq)return;state.list=r.items.map(d=>d.id);
   const active=Object.entries(state.f).filter(([k,v])=>v&&k!=='reviewed'),inbox=state.f.reviewed==='false',vm=viewMode();
   const meta=d=>`${esc(d.correspondent||'Sender unknown')} · ${esc(d.doc_type)}`;
-  const chips=d=>`${d.held?'<span class="chip warn">Held</span>':''}${!d.reviewed?'<span class="chip warn">Review</span>':''}${d.archived?'<span class="chip">Archived</span>':d.review_on&&d.review_on<=todayISO()?'<span class="chip warn">Revisit due</span>':''}${d.tags.map(t=>`<span class="chip ${t==='Needs OCR'?'warn':t==='Sensitive'?'bad':''}">${esc(t)}</span>`).join('')}${d.physical==='shredded'?'<span class="chip ok">Paper gone</span>':''}`;
+  const chips=d=>`${d.deep?'<span class="chip" title="Skimmed quickly; Letterbox is still reading it in detail">Reading…</span>':''}${d.held?'<span class="chip warn">Held</span>':''}${!d.reviewed?'<span class="chip warn">Review</span>':''}${d.archived?'<span class="chip">Archived</span>':d.review_on&&d.review_on<=todayISO()?'<span class="chip warn">Revisit due</span>':''}${d.tags.map(t=>`<span class="chip ${t==='Needs OCR'?'warn':t==='Sensitive'?'bad':''}">${esc(t)}</span>`).join('')}${d.physical==='shredded'?'<span class="chip ok">Paper gone</span>':''}`;
   const tk=`<span class="tk">${I('check')}</span>`;
   const item=vm==='grid'?d=>`<div class="doc${state.sel&&state.sel.has(d.id)?' picked':''}" data-id="${d.id}" onclick="cardClick(${d.id})">${tk}
       <div class="th">${d.has_thumb?`<img loading="lazy" decoding="async" alt="" src="/api/documents/${d.id}/thumb">`:''}</div><div class="bd"><b>${esc(d.title)}</b><span class="mute small">${dmy(d.doc_date)||'No date'}${d.amount!=null?' · '+gbp(d.amount):''}</span><br>${d.snippet?`<span class="small mute">${hl(d.snippet)}</span><br>`:''}${chips(d)}</div></div>`
@@ -336,6 +336,10 @@ async function docs(){
   drawSel();
 }
 /* ---------- collections and imports ---------- */
+function amtHint(d){const m=d.uk_meta||{},l=m.amounts||[];if(!l.length)return '';
+  const gbp=v=>'£'+Number(v).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2});
+  return `<div class="small mute" style="margin-top:6px">${m.amount_unsure?"Couldn't tell which figure is the amount. Tap the right one:":m.amount_label?`Taken from “${esc(m.amount_label)}”. Other figures on the page:`:'Figures on the page:'}</div>
+  <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">${l.map(x=>`<button type="button" class="chip" style="cursor:pointer;border:0" onclick="$('#f_amount').value=${Number(x.value)};$('#f_amount').focus()">${esc(x.label)} ${gbp(x.value)}</button>`).join('')}</div>`}
 function openColl(id){state.f.collection=id;state.f.reviewed='';go('docs')}
 function collHead(c){
   return `<div class="card" style="margin-bottom:12px${c.held?';border-color:var(--warn)':''}">
@@ -455,7 +459,7 @@ function drawDoc(){
   <div class="row2"><div><label>From</label><input id="f_correspondent" list="corrs" value="${esc(d.correspondent||'')}"><datalist id="corrs">${state.meta.correspondents.map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist></div>
     <div><label>Type</label><select id="f_doc_type">${state.meta.all_types.map(t=>`<option ${t===d.doc_type?'selected':''}>${esc(t)}</option>`).join('')}</select></div></div>
   <div class="row2"><div><label>Tax year</label><input id="f_tax_year" placeholder="2025/26" value="${esc(d.tax_year||'')}"></div>
-    <div><label>Amount (£)</label><input id="f_amount" type="number" step="0.01" value="${d.amount??''}"></div></div>
+    <div><label>Amount (£)</label><input id="f_amount" type="number" step="0.01" value="${d.amount??''}">${amtHint(d)}</div></div>
   <label>Reference</label><input id="f_reference" value="${esc(d.reference||'')}">
   <label>Tags (comma separated)</label><input id="f_tags" list="taglist" value="${esc(d.tags.join(', '))}"><datalist id="taglist">${state.meta.tags.map(t=>`<option value="${esc(t.name)}">`).join('')}</datalist>
   <label>Notes</label><textarea id="f_notes" rows="2">${esc(d.notes||'')}</textarea></div>
@@ -846,6 +850,10 @@ async function applyRule(id){const q=id?'rule_id='+id+'&':'';const d=await api('
   if(!confirm(`${d.matched} document(s) match; ${d.changed} would change (tags are added; sender/type only filled in where empty).\n\nExamples:\n• ${d.examples.join('\n• ')}\n\nApply?`))return;
   const r=await api('/api/rules/apply?'+q+'dry_run=false',{method:'POST'});toast(`${r.changed} document(s) updated`);state.meta=await api('/api/meta')}
 
+/* while documents are still being read in detail, keep the lists fresh */
+setInterval(async()=>{if(!state.meta||!state.meta.deep_pending||document.hidden)return;
+  try{const m=await api('/api/meta'),was=state.meta.deep_pending;state.meta=m;
+    if(m.deep_pending<was&&!$('#drawer').classList.contains('on')&&!state.sel){if(state.v==='docs')docs();else if(state.v==='home')home()}}catch{}},6000);
 route();resumeJobs();
 </script>
 </body>

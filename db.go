@@ -27,7 +27,8 @@ create table if not exists documents(
   reviewed integer not null default 0,
   physical text not null default 'unknown',
   physical_at text, verified_at text, mirror_path text,
-  review_on text, archived integer not null default 0);
+  review_on text, archived integer not null default 0,
+  deep integer not null default 0, edited integer not null default 0);
 create table if not exists document_tags(
   document_id integer references documents(id) on delete cascade,
   tag_id integer references tags(id) on delete cascade,
@@ -103,6 +104,15 @@ func openDB() (*sql.DB, error) {
 		}
 		if _, err := db.Exec("alter table documents add column archived integer not null default 0"); err != nil {
 			return nil, err
+		}
+	}
+	for _, c := range []string{"deep", "edited"} { // upgrade: quick-read-then-deep-read, and 'the user has changed the details'
+		if has, err := tableHasColumn(db, "documents", c); err != nil {
+			return nil, err
+		} else if !has {
+			if _, err := db.Exec("alter table documents add column " + c + " integer not null default 0"); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if hasCol, err := tableHasColumn(db, "rules", "collection"); err != nil {

@@ -99,6 +99,16 @@ Add documents by drag-and-drop, the Upload button, the phone camera, email, or b
 
 Uploads return as soon as the files have arrived. Letterbox then reads them in the background, four at a time, and the progress box shows each file's stage (waiting, reading the text, filing, added) with a timer. You can carry on using the app, or reload the page, and the progress is still there.
 
+**Skim first, then read properly.** A new document is skimmed in seconds (a PDF's text layer, plus a quick low-resolution OCR of
+the first scanned page), which is enough to file it, name the sender, and read the date and amount. Letterbox then reads it again
+in full resolution in the background, one document at a time and only while no upload is being read, and updates the text,
+search index and details. Details you have already edited are left alone. Documents still being read show a **Reading…** tag.
+
+**Amounts.** Letterbox scores every £ figure by the words beside it and the kind of document (the net pay on a payslip, the closing
+balance on a statement, the monthly payment on a finance agreement, "amount due" on a bill) and ignores credit limits, deposits,
+VAT lines and small print. If nothing clearly marks one figure as the amount it leaves the field empty. The other figures it found
+appear under the Amount box in the document view, one tap to use.
+
 ## What's UK-specific
 
 * **Dates** read day-first (03/04/2025 = 3 April); "3rd March 2026" style too.

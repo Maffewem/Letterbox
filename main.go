@@ -27,6 +27,7 @@ func main() {
 	if watchConsume() {
 		startWatcher(stop)
 	}
+	startDeepWorker(stop)
 	startMailIn()
 
 	addr := env("UKDOCS_ADDR", ":8000")

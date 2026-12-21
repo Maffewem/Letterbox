@@ -163,42 +163,6 @@ func explicitTaxYear(text string) string {
 
 func fmtDate(d time.Time) string { return fmt.Sprintf("%d %s", d.Day(), d.Format("Jan 2006")) }
 
-// ---------------------------------------------------------------- amounts
-var (
-	amountRe = regexp.MustCompile(`£\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?`)
-	totalKW  = regexp.MustCompile(`(?i)(total|amount due|balance due|to pay|please pay|amount payable|grand total|payable)\W{0,12}$`)
-)
-
-func findAmount(text string) (float64, bool) {
-	var all, keyed []float64
-	for _, m := range amountRe.FindAllStringSubmatchIndex(text, -1) {
-		whole := strings.ReplaceAll(text[m[2]:m[3]], ",", "")
-		frac := "00"
-		if m[4] >= 0 {
-			frac = text[m[4]:m[5]]
-		}
-		v, _ := strconv.ParseFloat(whole+"."+frac, 64)
-		all = append(all, v)
-		if totalKW.MatchString(before(text, m[0], 30)) {
-			keyed = append(keyed, v)
-		}
-	}
-	pick := all
-	if len(keyed) > 0 {
-		pick = keyed
-	}
-	if len(pick) == 0 {
-		return 0, false
-	}
-	mx := pick[0]
-	for _, v := range pick {
-		if v > mx {
-			mx = v
-		}
-	}
-	return mx, true
-}
-
 // ---------------------------------------------------------------- identifiers
 var (
 	postcodeRe  = regexp.MustCompile(`\b([A-Z]{1,2}\d[A-Z\d]?)\s?(\d[A-Z]{2})\b`)
@@ -394,7 +358,48 @@ func detectCorrespondent(text string) string {
 	if m := councilRe.FindStringSubmatch(head); m != nil {
 		return m[1]
 	}
-	return ""
+	return orgName(text)
+}
+
+// orgRe finds company names written the usual way: capitalised words ending in Finance, Bank, Energy, Ltd...
+var orgRe = regexp.MustCompile(`\b((?:[A-Z][A-Za-z&'’\-]+ ){1,3}(?:Finance|Bank|Building Society|Insurance|Assurance|Energy|Water|Gas|Power|Telecom|Mobile|Broadband|Housing|Homes|Estates|Motors|Leasing|Credit Union|Healthcare|Solicitors|Limited|Ltd|LLP|PLC|plc))\b`)
+
+// tradingAsRe: the name a lender or shop actually goes by.
+var tradingAsRe = regexp.MustCompile(`(?i:trading as|t/a)\s+([A-Z][A-Za-z&'’\-]+(?: [A-Z][A-Za-z&'’\-]+){0,3})`)
+
+var orgStop = map[string]bool{"The": true, "Your": true, "Our": true, "This": true, "That": true, "Any": true, "Each": true, "Dear": true,
+	"Consumer": true, "Financial": true, "Citizens": true, "Trading": true, "Standards": true, "Credit": true, "With": true, "From": true, "And": true}
+
+// orgName is the fallback sender: the company name the document mentions most (first one wins a tie).
+func orgName(text string) string {
+	if len(text) > 30000 {
+		text = text[:30000]
+	}
+	if m := tradingAsRe.FindStringSubmatch(text); m != nil { // "NIIB Group Limited trading as Northridge Finance"
+		return strings.TrimSpace(m[1])
+	}
+	count, first := map[string]int{}, map[string]int{}
+	for _, m := range orgRe.FindAllStringSubmatchIndex(text, -1) {
+		words := strings.Fields(text[m[2]:m[3]])
+		for len(words) > 1 && orgStop[words[0]] {
+			words = words[1:]
+		}
+		if len(words) < 2 || orgStop[words[0]] {
+			continue
+		}
+		n := strings.Join(words, " ")
+		count[n]++
+		if _, ok := first[n]; !ok {
+			first[n] = m[0]
+		}
+	}
+	best := ""
+	for n, c := range count {
+		if best == "" || c > count[best] || c == count[best] && first[n] < first[best] {
+			best = n
+		}
+	}
+	return best
 }
 
 // ---------------------------------------------------------------- document types
@@ -423,8 +428,9 @@ var docTypes = []docType{
 	dt("Tax code notice", []string{`notice of coding|your tax code`, `\bP2\d{0,2}\b.{0,200}coding`}, []string{`tax code`}),
 	dt("Council tax bill", []string{`council tax`}, []string{`band [A-H]\b`, `instalments?`, `charge period`}),
 	dt("Utility bill", []string{`\bkwh\b|standing charge|meter reading|your energy`}, []string{`electricity|gas supply|water supply|sewerage`, `\bunits? used`}),
-	dt("Loan / finance agreement", []string{`credit agreement|hire purchase|conditional sale|personal contract purchase|\bPCP\b|loan agreement|finance agreement|consumer credit act|pre-contract credit|total amount payable|representative apr`},
-		[]string{`\bAPR\b`, `amount of credit|cash price`, `optional final payment|guaranteed minimum future value`, `settlement figure|early settlement`, `\blender\b|\bborrower\b`, `monthly payments?`}),
+	dt("Loan / finance agreement", []string{`credit agreement|hire purchase|conditional sale|personal contract purchase|\bPCP\b|loan agreement|finance agreement|consumer credit act|pre-contract credit|total amount payable|representative apr`,
+		`credit broker|dealer\s*/\s*broker|motor finance|vehicle finance|commission (?:we|will be|to be) pa`},
+		[]string{`\bcommission\b`, `\bdealer\b|\bbroker\b`, `\bfinance\b`, `interest rate|rate of interest`, `agree to pay`, `\bAPR\b`, `amount of credit|cash price`, `optional final payment|guaranteed minimum future value`, `settlement figure|early settlement`, `\blender\b|\bborrower\b`, `monthly payments?`}),
 	dt("Bank statement", []string{`bank statement|statement of account|account statement`},
 		[]string{`sort code`, `account (?:number|no)`, `opening balance|closing balance|balance (?:brought|carried) forward`, `paid (?:in|out)`}),
 	dt("Mortgage", []string{`mortgage`}, []string{`redemption|outstanding balance`, `annual statement`, `monthly payment|interest rate`}),
@@ -443,7 +449,7 @@ var docTypes = []docType{
 	dt("Tenancy agreement", []string{`tenancy agreement|assured shorthold`}, []string{`landlord`, `tenant`, `deposit protection`}),
 	dt("EPC", []string{`energy performance certificate`}, []string{`\bEPC\b`}),
 	dt("Education certificate", []string{`certificate of (?:achievement|qualification)|degree certificate|awarded the degree`}, []string{`university`}),
-	dt("Medical / NHS", []string{`\bNHS\b`, `prescription|patient|clinic|hospital|gp surgery`}, []string{`appointment`}),
+	dt("Medical / NHS", []string{`\bNHS\b`}, []string{`\b(?:prescription|patient|clinic|hospital|gp surgery|consultant|referral)\b`, `appointment`}),
 	dt("Pension statement", []string{`pension (?:statement|scheme|plan)|retirement (?:fund|statement)`}, []string{`fund value|annual statement`}),
 	dt("Warranty / Guarantee", []string{`warranty|guarantee`}, []string{`proof of purchase`}),
 	dt("Invoice / Receipt", []string{`\binvoice\b|\breceipt\b`}, []string{`\bvat\b`, `\btotal\b`, `tax point`}),
@@ -658,8 +664,19 @@ func analyse(text, filename string, today time.Time) Analysis {
 	if hasDue {
 		a.DueDate = dateOnly(due)
 	}
-	if v, ok := findAmount(text); ok {
-		a.Amount = &v
+	best, cands := findAmount(text, docType)
+	if best != nil {
+		a.Amount = &best.Value
+		a.Meta["amount_label"] = best.Label
+	} else if len(cands) > 0 {
+		a.Meta["amount_unsure"] = true // several figures, none clearly the amount: the user picks
+	}
+	if len(cands) > 1 || best == nil && len(cands) > 0 { // the other figures on the page, so the right one is a click away
+		list := make([]map[string]any, 0, len(cands))
+		for _, c := range cands {
+			list = append(list, map[string]any{"label": c.Label, "value": c.Value})
+		}
+		a.Meta["amounts"] = list
 	}
 	return a
 }

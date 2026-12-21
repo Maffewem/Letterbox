@@ -158,3 +158,74 @@ func TestIDDocuments(t *testing.T) {
 		t.Fatal("dvla letter misfiled")
 	}
 }
+
+func TestAmountPicking(t *testing.T) {
+	today := time.Now()
+	water := "Northumbria Living Water\nYour water bill\nAccount number 40190569\n26 October 2026\nFixed charge 182 days at £61.16 per year = £30.50\nUsage 54.00m3 at £1.6169 per m3 = £87.31\nFixed charge (foul only) 182 days at £45.05 per year = £22.46\nUsage 54.00m3 at £1.6121 per m3 = £87.05\nNew charges this bill £227.32\nYou don't pay VAT on your water charges.\nIf we miss a guaranteed standard we pay compensation of up to £30,000 under the scheme."
+	a := analyse(water, "bill.pdf", today)
+	if a.Amount == nil || *a.Amount != 227.32 {
+		t.Fatalf("water bill: %v", a.Amount)
+	}
+	if lbl, _ := a.Meta["amount_label"].(string); !strings.Contains(strings.ToLower(lbl), "new charges") {
+		t.Fatalf("label %q", lbl)
+	}
+	// finance agreement: the monthly payment is the amount; the total and the rest stay available
+	fin := "Hire Purchase Agreement regulated by the Consumer Credit Act 1974\nCash price £18,500.00  Deposit £2,000.00\nAmount of credit £16,500.00\nRepresentative APR 7.9%\nTotal amount payable £22,190.00\n48 monthly payments of £312.40"
+	a = analyse(fin, "a.pdf", today)
+	if a.Amount == nil || *a.Amount != 312.40 {
+		t.Fatalf("finance: %v", a.Amount)
+	}
+	if l, _ := a.Meta["amounts"].([]map[string]any); len(l) < 3 {
+		t.Fatalf("other figures should be offered: %v", a.Meta["amounts"])
+	}
+	// payslip: net, not gross
+	pay := "Payslip\nGross pay £3,200.00\nTax £540.00\nNational Insurance £210.00\nNet pay £2,450.00\nTax code 1257L"
+	if a = analyse(pay, "p.pdf", today); a.Amount == nil || *a.Amount != 2450 {
+		t.Fatalf("payslip: %v", a.Amount)
+	}
+	// bank statement: closing balance, not the overdraft limit
+	bank := "Bank statement\nSort code 20-00-00 Account number 12345678\nOverdraft limit £1,500.00\nOpening balance £420.10\nPaid in £2,000.00 Paid out £1,100.00\nClosing balance £1,320.10"
+	if a = analyse(bank, "b.pdf", today); a.Amount == nil || *a.Amount != 1320.10 {
+		t.Fatalf("bank: %v", a.Amount)
+	}
+	// nothing marks any figure as the amount: leave it empty and offer the choices
+	vague := "A letter about your account\nWe have noted £120.00 and also £45.00 and £9,000.00 for your information."
+	a = analyse(vague, "v.pdf", today)
+	if a.Amount != nil || a.Meta["amount_unsure"] != true {
+		t.Fatalf("unsure: %v %v", a.Amount, a.Meta["amount_unsure"])
+	}
+	// a figure under its heading takes the heading as its label
+	if a = analyse("Invoice\nAmount due\n£86.40\nVAT £14.40", "i.pdf", today); a.Amount == nil || *a.Amount != 86.40 {
+		t.Fatalf("heading above: %v", a.Amount)
+	}
+}
+
+func TestDealerCommissionPageIsFinanceNotMedical(t *testing.T) {
+	txt := "Payment of Commission\nWe want to be sure you fully understand our relationship with your Dealer/Broker and the commission we pay them.\nWe'll pay CATHERINE MAGENNIS a commission.\nYour Dealer/Broker is a credit broker and not a lender. We'll lend you the money you need, and you'll enter into a legal agreement with us.\nThe patient and the impatient hospitality of our dealers.\nYour statement of understanding & permission to pay commission\nI agree to Northridge Finance paying commission of £0.00.\nNorthridge Finance is a trading name of Northridge Finance Limited. Northridge Finance, PO Box 1, Leeds LS1 1AA"
+	a := analyse(txt, "agreement.pdf", time.Now())
+	if a.DocType != "Loan / finance agreement" {
+		t.Fatalf("type %q", a.DocType)
+	}
+	if a.Correspondent != "Northridge Finance" && a.Correspondent != "Northridge Finance Limited" {
+		t.Fatalf("sender %q", a.Correspondent)
+	}
+	// a real NHS letter is still medical
+	if a := analyse("NHS appointment letter\nLeeds Teaching Hospitals NHS Trust\nYour appointment is on 3 June 2026\nPatient name", "n.pdf", time.Now()); a.DocType != "Medical / NHS" {
+		t.Fatalf("NHS letter became %q", a.DocType)
+	}
+	// six-figure figures in a car agreement do not become the amount
+	if a := analyse("Hire Purchase Agreement\nCash price £18,500.00\nTotal amount payable £22,190.00\nReference ref 567,528.00 £567,528.00", "a.pdf", time.Now()); a.Amount == nil || *a.Amount != 22190 {
+		t.Fatalf("amount %v", a.Amount)
+	}
+}
+
+func TestPreContractCreditInformation(t *testing.T) {
+	txt := "PRE-CONTRACT CREDIT INFORMATION 000501022197\n1. Contact details\nCreditor. NIIB Group Limited trading as Northridge Finance\n1 Donegall Square South Belfast BT1 5LR\nTelephone 0800 9170923 www.northridgefinance.com\nCredit intermediary. Not Applicable\n2. Key features of the credit product\nTotal amount payable £22,021.60\nRepresentative APR 8.9%"
+	a := analyse(txt, "pcci.pdf", time.Now())
+	if a.DocType != "Loan / finance agreement" || a.Correspondent != "Northridge Finance" {
+		t.Fatalf("%q from %q", a.DocType, a.Correspondent)
+	}
+	if a.Amount == nil || *a.Amount != 22021.60 {
+		t.Fatalf("amount %v", a.Amount)
+	}
+}

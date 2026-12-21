@@ -455,7 +455,7 @@ func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 			tags = []string{}
 		}
 		d := map[string]any{}
-		for _, k := range []string{"id", "title", "doc_date", "doc_type", "tax_year", "amount", "due_date", "added", "reviewed", "physical", "verified_at", "pages", "mirror_path", "review_on", "archived"} {
+		for _, k := range []string{"id", "title", "doc_date", "doc_type", "tax_year", "amount", "due_date", "added", "reviewed", "physical", "verified_at", "pages", "mirror_path", "review_on", "archived", "deep"} {
 			d[k] = r[k]
 		}
 		d["correspondent"], d["tags"], d["has_thumb"] = r["corr"], tags, str(r["thumb_path"]) != ""
@@ -621,6 +621,12 @@ func (s *Server) patchDoc(w http.ResponseWriter, r *http.Request) {
 			set("physical", nv)
 			set("physical_at", nowStr())
 		}
+		for _, f := range []string{"title", "doc_type", "reference", "tax_year", "amount", "doc_date", "due_date", "correspondent"} {
+			if has(f) { // the details are now the user's: a later deep read must not overwrite them
+				set("edited", 1)
+				break
+			}
+		}
 		if len(sets) > 0 {
 			if _, err := t.Exec("update documents set "+strings.Join(sets, ", ")+" where id=?", append(args, id)...); err != nil {
 				return err
@@ -665,30 +671,7 @@ func (s *Server) reanalyse(w http.ResponseWriter, r *http.Request) {
 	}
 	var out map[string]any
 	err := tx(DB, func(t *sql.Tx) error {
-		rows := queryMaps(t, "select content,original_name from documents where id=?", id)
-		if len(rows) == 0 {
-			return errNotFound
-		}
-		a := analyse(str(rows[0]["content"]), str(rows[0]["original_name"]), time.Now())
-		var corr, dd, due, ty, ref, amt any
-		if a.Correspondent != "" {
-			cid, err := getOrCreate(t, "correspondents", a.Correspondent)
-			if err != nil {
-				return err
-			}
-			corr = cid
-		}
-		dd, due, ty, ref = emptyToNil(a.DocDate), emptyToNil(a.DueDate), emptyToNil(a.TaxYear), emptyToNil(a.Reference)
-		if a.Amount != nil {
-			amt = *a.Amount
-		}
-		meta, _ := json.Marshal(a.Meta)
-		if _, err := t.Exec(`update documents set title=?,doc_type=?,doc_date=?,due_date=?,tax_year=?,amount=?,reference=?,
-			correspondent_id=?,uk_meta=? where id=?`, a.Title, a.DocType, dd, due, ty, amt, ref, corr, string(meta), id); err != nil {
-			return err
-		}
-		applyExisting(t, 0, false, true, id)
-		if err := reindex(t, id); err != nil {
+		if err := reanalyseDoc(t, id); err != nil {
 			return err
 		}
 		out, _ = docDict(t, id, true)
@@ -842,8 +825,9 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 			"waiting": n("select count(*) n from documents where mirror_path is null or added > ?", waitArg)},
 		"mirror": map[string]any{"enabled": mirrorDir() != "",
 			"pending": n("select count(*) n from documents where mirror_path is null"), "error": merr},
-		"email_in":  mailStatusSnapshot(),
-		"needs_ocr": n("select count(*) n from documents where ocr_method='none'"),
+		"email_in":     mailStatusSnapshot(),
+		"needs_ocr":    n("select count(*) n from documents where ocr_method='none'"),
+		"deep_pending": n("select count(*) n from documents where deep=1"),
 	})
 }
 
@@ -1269,4 +1253,32 @@ func (s *Server) suggestRule(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"keyword": name, "correspondent": name, "doc_type": dtp,
 		"tags": strings.Join(tags, ", "), "also_matches": others})
+}
+
+// reanalyseDoc re-reads a document's stored text and refills its title, type, dates, sender and so on.
+func reanalyseDoc(t Q, id int64) error {
+	rows := queryMaps(t, "select content,original_name from documents where id=?", id)
+	if len(rows) == 0 {
+		return errNotFound
+	}
+	a := analyse(str(rows[0]["content"]), str(rows[0]["original_name"]), time.Now())
+	var corr, dd, due, ty, ref, amt any
+	if a.Correspondent != "" {
+		cid, err := getOrCreate(t, "correspondents", a.Correspondent)
+		if err != nil {
+			return err
+		}
+		corr = cid
+	}
+	dd, due, ty, ref = emptyToNil(a.DocDate), emptyToNil(a.DueDate), emptyToNil(a.TaxYear), emptyToNil(a.Reference)
+	if a.Amount != nil {
+		amt = *a.Amount
+	}
+	meta, _ := json.Marshal(a.Meta)
+	if _, err := t.Exec(`update documents set title=?,doc_type=?,doc_date=?,due_date=?,tax_year=?,amount=?,reference=?,
+		correspondent_id=?,uk_meta=?,edited=0 where id=?`, a.Title, a.DocType, dd, due, ty, amt, ref, corr, string(meta), id); err != nil {
+		return err
+	}
+	applyExisting(t, 0, false, true, id)
+	return reindex(t, id)
 }

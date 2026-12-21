@@ -7,6 +7,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -287,5 +289,98 @@ func TestUploadIntoCollectionAndZip(t *testing.T) {
 	}
 	if code := uploadInto(h, 9999, "x.txt", "hello")["code"]; code != float64(404) {
 		t.Fatalf("unknown collection should be refused: %v", code)
+	}
+}
+
+// scannedPDF makes a PDF with n image-only pages (no text layer), like a scanner would.
+func scannedPDF(t *testing.T, n int) []byte {
+	t.Helper()
+	d := t.TempDir()
+	var ps []string
+	for i := 0; i < n; i++ {
+		p := d + "/p" + itoa(i) + ".jpg"
+		if err := writeTestJPEG(p, 600, 800); err != nil {
+			t.Fatal(err)
+		}
+		ps = append(ps, p)
+	}
+	out := d + "/scan.pdf"
+	if err := imagesToPDF(ps, out); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(out)
+	return b
+}
+
+func uploadBytes(h http.Handler, name string, b []byte) map[string]any {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("files", name)
+	fw.Write(b)
+	mw.Close()
+	req := httptest.NewRequest("POST", "/api/documents", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return waitJob(h, out)["results"].([]any)[0].(map[string]any)
+}
+
+func TestSkimThenDeepRead(t *testing.T) {
+	h := setup(t)
+	ocrOn, ocrFn := ocrAvailable, ocrFile
+	t.Cleanup(func() { ocrAvailable, ocrFile = ocrOn, ocrFn })
+	calls := 0
+	ocrAvailable = func() bool { return true }
+	ocrFile = func(string) (string, error) {
+		calls++
+		if calls == 1 {
+			return "Thames Water bill\nDate of issue 3 May 2026\nTotal £42.00\nsewerage water supply", nil
+		}
+		return "second page marker zebra", nil
+	}
+	r := uploadBytes(h, "scan.pdf", scannedPDF(t, 3))
+	id := int64(r["id"].(float64))
+	if calls != 1 {
+		t.Fatalf("the skim should OCR exactly one page, did %d", calls)
+	}
+	row := queryMaps(DB, "select content,deep,pages from documents where id=?", id)[0]
+	if row["deep"] != int64(1) || strings.Contains(str(row["content"]), "zebra") || !strings.Contains(str(row["content"]), "Thames") {
+		t.Fatalf("after the skim: %v", row)
+	}
+	if _, m := call(h, "GET", "/api/meta", nil); m["deep_pending"].(float64) != 1 {
+		t.Fatalf("deep_pending: %v", m["deep_pending"])
+	}
+	if !deepReadOne() {
+		t.Fatal("a document was waiting")
+	}
+	row = queryMaps(DB, "select content,deep,pages from documents where id=?", id)[0]
+	if row["deep"] != int64(0) || !strings.Contains(str(row["content"]), "zebra") || row["pages"] != int64(3) {
+		t.Fatalf("after the deep read: %v", row)
+	}
+	if deepReadOne() {
+		t.Fatal("nothing should be left")
+	}
+	if _, l := call(h, "GET", "/api/documents?q=zebra", nil); l["total"].(float64) != 1 {
+		t.Fatal("the deeper text should be searchable")
+	}
+}
+
+func TestDeepReadKeepsYourEdits(t *testing.T) {
+	h := setup(t)
+	ocrOn, ocrFn := ocrAvailable, ocrFile
+	t.Cleanup(func() { ocrAvailable, ocrFile = ocrOn, ocrFn })
+	ocrAvailable = func() bool { return true }
+	ocrFile = func(string) (string, error) {
+		return "Thames Water bill\nDate of issue 3 May 2026\nTotal £42.00\nsewerage water supply", nil
+	}
+	r := uploadBytes(h, "scan.pdf", scannedPDF(t, 1))
+	id := itoa(int(r["id"].(float64)))
+	call(h, "PATCH", "/api/documents/"+id, map[string]any{"title": "My own title"})
+	deepReadOne()
+	_, d := call(h, "GET", "/api/documents/"+id, nil)
+	if d["title"] != "My own title" || d["deep"].(float64) != 0 {
+		t.Fatalf("edited title must survive the deep read: %v %v", d["title"], d["deep"])
 	}
 }

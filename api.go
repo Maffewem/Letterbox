@@ -827,6 +827,7 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 			"pending": n("select count(*) n from documents where mirror_path is null"), "error": merr},
 		"email_in":     mailStatusSnapshot(),
 		"needs_ocr":    n("select count(*) n from documents where ocr_method='none'"),
+		"storage":      storageStatus(),
 		"deep_pending": n("select count(*) n from documents where deep=1"),
 	})
 }

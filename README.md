@@ -78,6 +78,11 @@ UKDOCS_DATA=~/LetterboxData UKDOCS_PASSWORD='choose-one' ./letterbox
 # open http://127.0.0.1:8000
 ```
 
+**Keep `/data` on a permanent volume.** Everything you store lives there. If you run the image with something other than the
+provided compose file, mount a named volume or a host folder on it (for example `letterbox-data:/data`). Without one, a
+redeploy starts with an empty library. Letterbox checks this when it runs in a container and shows a warning on every page,
+and in its log, if the data folder is not on a permanent volume.
+
 ## Settings
 
 All settings are environment variables (see `.env.example`).

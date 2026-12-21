@@ -42,6 +42,9 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(ctx)
 	}()
+	if st := storageStatus(); !st.Persistent {
+		log.Printf("WARNING: %s", st.Warning)
+	}
 	log.Printf("Letterbox (Go) listening on %s, data in %s", addr, dataDir())
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)

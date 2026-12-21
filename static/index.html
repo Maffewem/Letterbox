@@ -170,6 +170,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   <div class="sw"><input id="q" type="search" autocomplete="off" placeholder="Search everything — e.g. “british gas 2025”, “MOT”, “LS6 2QR”"><div id="sug"></div><span id="cmdk">/</span></div>
   <input id="pick" type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.webp,.zip">
 </header>
+<div id="storewarn" role="alert" class="banner hide" style="margin:12px 16px 0"></div>
 <main id="main"></main>
 </div></div>
 <nav id="tabs" aria-label="Main">
@@ -854,6 +855,8 @@ async function applyRule(id){const q=id?'rule_id='+id+'&':'';const d=await api('
 setInterval(async()=>{if(!state.meta||!state.meta.deep_pending||document.hidden)return;
   try{const m=await api('/api/meta'),was=state.meta.deep_pending;state.meta=m;
     if(m.deep_pending<was&&!$('#drawer').classList.contains('on')&&!state.sel){if(state.v==='docs')docs();else if(state.v==='home')home()}}catch{}},6000);
+/* documents stored somewhere that a redeploy would wipe: say so on every page */
+api('/api/meta').then(m=>{const s=m.storage;if(s&&!s.persistent){const w=$('#storewarn');w.innerHTML='<b>Your documents are not safe yet.</b> '+esc(s.warning);w.classList.remove('hide')}}).catch(()=>{});
 route();resumeJobs();
 </script>
 </body>

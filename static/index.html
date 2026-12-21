@@ -11,6 +11,7 @@
 #sug{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:30;overflow:hidden;display:none;max-height:70vh;overflow-y:auto}
 #sug h4{margin:0;padding:8px 12px 2px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
 #sug a{display:flex;gap:8px;align-items:center;padding:9px 12px;cursor:pointer;color:var(--ink)}#sug a:hover,#sug a.sel{background:var(--chip)}
+[data-coll].dropon{outline:3px dashed var(--brand);outline-offset:2px;background:var(--chip)}
 #up{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;width:min(460px,calc(100% - 24px));max-height:46vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:45}
 #up .uh{display:flex;align-items:center;gap:8px;font-weight:600}#up .uh span{flex:1}#up .uh button{border:0;background:var(--chip);color:inherit;border-radius:8px;padding:2px 9px;cursor:pointer}
 #up .ur{margin-top:9px}#up .ur .top{display:flex;gap:8px;font-size:13px}#up .ur .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#up .ur .st{color:var(--mute);white-space:nowrap}
@@ -110,7 +111,7 @@ input,select,textarea{width:100%;padding:7px 9px;border:1px solid var(--line);bo
 .steps{list-style:none;padding:0;margin:8px 0}.steps li{padding:3px 0}.steps li:before{content:"○ ";color:var(--mute)}.steps li.d:before{content:"✓ ";color:var(--ok)}
 .box{border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}
 .box.ok{background:var(--okbg)}.box.warn{background:var(--warnbg)}.box.bad{background:var(--badbg)}
-#drop{position:fixed;inset:0;background:rgba(29,78,216,.85);color:#fff;display:none;align-items:center;justify-content:center;font-size:26px;z-index:50}
+#drop{pointer-events:none;position:fixed;inset:0;background:rgba(29,78,216,.85);color:#fff;display:none;align-items:center;justify-content:center;font-size:26px;z-index:50}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;display:none;z-index:60;max-width:90%}
 .pages{display:flex;gap:8px;overflow-x:auto;padding:4px 0}.pages img{height:110px;border-radius:6px;border:1px solid var(--line)}
 @media(max-width:600px){main{padding:12px}header{gap:8px;padding:8px 12px}.btn{padding:9px 14px}}
@@ -342,6 +343,7 @@ function collHead(c){
       <h2 style="margin:0;flex:1">${esc(c.name)}</h2></div>
     ${c.held?'<p class="small" style="margin:0 0 8px"><b>Held for sorting.</b> These documents stay out of your main library until you press <b>Finished sorting</b>. Check them, tag them or add them to collections first.</p>':''}
     ${c.note?`<p class="mute small" style="margin:0 0 8px">${esc(c.note)}</p>`:''}
+    <p class="mute small" style="margin:0 0 8px">Drag files anywhere on this page to add them to this collection.</p>
     <div class="bar" style="margin:0">
       ${c.unreviewed?`<button class="btn pri" onclick="startReview(${c.id})">Review these (${c.unreviewed})</button>`:''}
       ${c.held?`<button class="btn ${c.unreviewed?'':'pri'}" onclick="collSorted(${c.id})">Finished sorting</button>`:''}
@@ -358,14 +360,14 @@ async function collCreate(){const n=$('#cn').value.trim();if(!n)return toast('Gi
   try{const r=await api('/api/collections',{method:'POST',json:{name:n,note:$('#cnote').value}});openColl(r.id)}catch(e){toast(e.message)}}
 async function collections(){
   const cs=await api('/api/collections'),hd=cs.filter(c=>c.held),rest=cs.filter(c=>!c.held),imp=state.imp;state.imp=null;
-  const card=c=>`<div class="card"><h2 style="margin:0 0 4px">${esc(c.name)}</h2>
+  const card=c=>`<div class="card" data-coll="${c.id}" data-name="${esc(c.name)}"><h2 style="margin:0 0 4px">${esc(c.name)}</h2>
     <p class="mute small" style="margin:0 0 8px">${c.n} document${c.n==1?'':'s'}${c.unreviewed?` · ${c.unreviewed} to check`:''}${c.paper?` · ${c.paper} paper at home`:''}${c.next_due?` · next date ${dmy(c.next_due)}`:''}</p>
     ${c.note?`<p class="small" style="margin:0 0 8px">${esc(c.note)}</p>`:''}
     <div class="bar" style="margin:0"><button class="btn pri" onclick="openColl(${c.id})">Open</button>${c.held?`<button class="btn" onclick="collSorted(${c.id})">Finished sorting</button>`:''}</div></div>`;
   const impBox=imp?imp.map(b=>`<div class="box ${b.error?'bad':''}" style="margin-bottom:12px"><b>${esc(b.name)}</b>
     <p class="small" style="margin:4px 0">${b.error?esc(b.error):`${b.added} document${b.added==1?'':'s'} added and held below${b.duplicates?`, ${b.duplicates} already stored`:''}.`}</p>
     ${(b.skipped||[]).length?`<details class="small"><summary>${b.skipped.length} file${b.skipped.length==1?'':'s'} left out</summary><ul style="margin:6px 0 0 18px">${b.skipped.map(x=>`<li>${esc(x.name)}: ${esc(x.reason)}</li>`).join('')}</ul></details>`:''}</div>`).join(''):'';
-  $('#main').innerHTML=`<div class="ph"><div><h1 class="pt">Collections</h1><p class="mute">Group everything that belongs together: a house purchase, a car, an insurance claim. Upload a zip and it waits here until you have sorted it.</p></div>
+  $('#main').innerHTML=`<div class="ph"><div><h1 class="pt">Collections</h1><p class="mute">Group everything that belongs together: a house purchase, a car, an insurance claim. Upload a zip and it waits here until you have sorted it. <b>Drag files onto a collection</b> to add them straight in.</p></div>
     <div class="bar" style="margin:0"><button class="btn" onclick="pick.click()">${I('upload')} Upload a zip</button></div></div>
   ${impBox}
   ${hd.length?`<h2 class="h2i" style="margin:8px 0">To sort</h2><div class="grid g2" style="margin-bottom:16px">${hd.map(card).join('')}</div>`:''}
@@ -572,10 +574,10 @@ async function trayDoneRows(){let changed=false;
     if(r.verify&&r.stage==='done'&&r.docId)await api('/api/documents/'+r.docId,{method:'PATCH',json:{verified:true}}).catch(()=>{})}
   if(!changed)return;
   state.meta=await api('/api/meta');
-  if(!trayStat.first&&trayStat.ok&&!trayStat.batches.length&&!tray.some(r=>r.zip)){trayStat.first=true;state.f.reviewed='false';state.q='';$('#q').value='';go('docs')}   // first one is on screen straight away
+  if(!trayStat.first&&trayStat.ok&&!trayStat.into&&!trayStat.batches.length&&!tray.some(r=>r.zip)){trayStat.first=true;state.f.reviewed='false';state.q='';$('#q').value='';go('docs')}   // first one is on screen straight away
   else if(state.v==='docs'&&!$('#drawer').classList.contains('on'))docs();else if(state.v==='home')home();
   if(tray.every(FIN)&&!tray.some(r=>r.stage==='up')){const s=trayStat,sk=s.skipped||0;
-    toast(`${s.ok} added`+(s.dup?`, ${s.dup} already stored`:'')+(sk?`, ${sk} unsupported skipped`:'')+(s.bad?`. ${s.bad} had a problem`:''));
+    toast(`${s.ok} added`+(s.into?` to “${s.into}”`:'')+(s.dup?`, ${s.dup} already stored`:'')+(sk?`, ${sk} unsupported skipped`:'')+(s.bad?`. ${s.bad} had a problem`:''));
     if(s.batches.length){state.imp=s.batches;s.batches=[];go('collections')}
     if(!s.bad){clearTimeout(trayHide);trayHide=setTimeout(()=>{if(tray.every(FIN))trayClose()},7000)}}}
 async function upload(files,opt={}){
@@ -586,10 +588,10 @@ async function upload(files,opt={}){
   const combine=opt.combine||(imgs&&confirm(`Combine these ${files.length} images into one multi-page PDF?\n(OK = one document, Cancel = separate documents)`));
   const jobs=combine?[files]:files.map(f=>[f]);
   if(tray.every(FIN)){tray=[];trayStat={ok:0,dup:0,bad:0,first:false,batches:[]}}
-  trayStat.skipped=(trayStat.skipped||0)+skipped;clearTimeout(trayHide);
-  const rows=jobs.map(job=>({k:++trayN,name:combine?`${job.length} pages, one PDF`:job[0].name,stage:'up',pct:0,since:Date.now(),verify:!!opt.verify}));
+  trayStat.skipped=(trayStat.skipped||0)+skipped;if(opt.collName)trayStat.into=opt.collName;clearTimeout(trayHide);
+  const rows=jobs.map(job=>({k:++trayN,name:(combine?`${job.length} pages, one PDF`:job[0].name)+(opt.collName?` → ${opt.collName}`:''),stage:'up',pct:0,since:Date.now(),verify:!!opt.verify,coll:opt.collName||''}));
   tray.push(...rows);trayDraw();
-  for(let k=0;k<jobs.length;k++){const row=rows[k],fd=new FormData();jobs[k].forEach(f=>fd.append('files',f));fd.append('combine',!!combine);fd.append('enhance',!!opt.enhance);
+  for(let k=0;k<jobs.length;k++){const row=rows[k],fd=new FormData();jobs[k].forEach(f=>fd.append('files',f));fd.append('combine',!!combine);fd.append('enhance',!!opt.enhance);if(opt.collection)fd.append('collection',opt.collection);
     try{const j=await xhrPost('/api/documents',fd,p=>{row.pct=p;trayDraw()});
       row.job=j.id;row.item=0;row.pct=1;applyItem(row,j.items[0],j);row.since=Date.now();
     }catch(e){row.stage='error';row.error=e.message}
@@ -607,10 +609,19 @@ async function filesFromDrop(dt){
   async function walk(en){if(en.isFile){const f=await new Promise(r=>en.file(r,()=>r(null)));if(f)out.push(f)}
     else if(en.isDirectory){const rd=en.createReader();let b;do{b=await new Promise(r=>rd.readEntries(r,()=>r([])));for(const e of b)await walk(e)}while(b.length)}}
   for(const e of ents)await walk(e);return out}
-let dc=0;addEventListener('dragenter',e=>{if([...e.dataTransfer.types].includes('Files')){dc++;$('#drop').style.display='flex'}});
-addEventListener('dragleave',()=>{if(--dc<=0){dc=0;$('#drop').style.display='none'}});
-addEventListener('dragover',e=>e.preventDefault());
-addEventListener('drop',async e=>{e.preventDefault();dc=0;$('#drop').style.display='none';upload(await filesFromDrop(e.dataTransfer))});
+function dropTarget(e){const c=e.target.closest&&e.target.closest('[data-coll]');if(c)return{id:+c.dataset.coll,name:c.dataset.name};
+  if(state.v==='docs'&&state.f.collection){const cc=((state.meta&&state.meta.collections)||[]).find(x=>x.id==state.f.collection);if(cc)return{id:cc.id,name:cc.name}}return null}
+const hasFiles=e=>e.dataTransfer&&[...e.dataTransfer.types].includes('Files');
+function dropMark(e){document.querySelectorAll('.dropon').forEach(x=>x.classList.remove('dropon'));const c=e&&e.target.closest&&e.target.closest('[data-coll]');if(c)c.classList.add('dropon')}
+let dc=0;addEventListener('dragenter',e=>{if(!hasFiles(e))return;dc++;
+  const d=$('#drop');
+  if(state.v==='collections'){d.style.display='none';return}   // the cards themselves are the targets
+  const cc=state.v==='docs'&&state.f.collection&&((state.meta&&state.meta.collections)||[]).find(x=>x.id==state.f.collection);
+  d.textContent=cc?`Drop files to add them to “${cc.name}”`:'Drop files to add them';d.style.display='flex'});
+addEventListener('dragleave',e=>{if(--dc<=0){dc=0;$('#drop').style.display='none';dropMark()}});
+addEventListener('dragover',e=>{e.preventDefault();if(hasFiles(e))dropMark(e)});
+addEventListener('drop',async e=>{e.preventDefault();if(!hasFiles(e))return;dc=0;$('#drop').style.display='none';const t=dropTarget(e);dropMark();
+  upload(await filesFromDrop(e.dataTransfer),t?{collection:t.id,collName:t.name}:{})})
 
 /* SCANLIB-START  (pure functions: no DOM, so the same code is unit-tested in node) */
 const Scan=(()=>{
@@ -810,8 +821,8 @@ async function finishScan(){const fs=scanPages.map((p,i)=>new File([p.blob],`pag
 let editRule=null;
 async function rules(){
   const rs=await api('/api/rules');const e=rs.find(r=>r.id===editRule)||{};
-  const act=r=>[r.tags&&'tag <b>'+esc(r.tags)+'</b>',r.correspondent&&'sender <b>'+esc(r.correspondent)+'</b>',r.doc_type&&'type <b>'+esc(r.doc_type)+'</b>'].filter(Boolean).join(' · ');
-  $('#main').innerHTML=`<h1 class="pt">Rules</h1><p class="sub">Rules sort documents for you. When a new document mentions a keyword, the rule adds tags and can set the sender or type. Tags act as groups in the sidebar.</p>
+  const act=r=>[r.tags&&'tag <b>'+esc(r.tags)+'</b>',r.correspondent&&'sender <b>'+esc(r.correspondent)+'</b>',r.doc_type&&'type <b>'+esc(r.doc_type)+'</b>',r.collection&&'file in <b>'+esc(r.collection)+'</b>'].filter(Boolean).join(' · ');
+  $('#main').innerHTML=`<h1 class="pt">Rules</h1><p class="sub">Rules sort documents for you. When a new document mentions a keyword, the rule adds tags, can set the sender or type, and can file it in a collection. Tags act as groups in the sidebar.</p>
   <div class="grid g2">
   <div class="card"><h2>${e.id?'Edit rule':'New rule'}</h2>
     <label>Name</label><input id="r_name" placeholder="e.g. Barclays" value="${esc(e.name||'')}">
@@ -820,14 +831,15 @@ async function rules(){
     <label>Add tags (comma separated)</label><input id="r_tags" list="taglist2" placeholder="Banking, Finance" value="${esc(e.tags||'')}"><datalist id="taglist2">${state.meta.tags.map(t=>`<option value="${esc(t.name)}">`).join('')}</datalist>
     <div class="row2"><div><label>Set sender (optional)</label><input id="r_corr" value="${esc(e.correspondent||'')}"></div>
     <div><label>Set type (optional)</label><select id="r_type"><option value=""></option>${state.meta.all_types.map(t=>`<option ${t===e.doc_type?'selected':''}>${esc(t)}</option>`).join('')}</select></div></div>
+    <label>File in collection (optional — created if it doesn't exist)</label><input id="r_coll" list="colllist2" placeholder="e.g. Car" value="${esc(e.collection||'')}"><datalist id="colllist2">${(state.meta.collections||[]).filter(c=>!c.held).map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>
     <div class="bar"><button class="btn pri" onclick="saveRule(${e.id||0})">${e.id?'Save changes':'Create rule'}</button>${e.id?'<button class="btn" onclick="editRule=null;rules()">Cancel</button>':''}</div></div>
   <div class="card"><h2>Your rules</h2>${rs.length?`<table>${rs.map(r=>`<tr><td><b>${esc(r.name)}</b>${r.enabled?'':' <span class="chip">off</span>'}<br><span class="small mute">If mentions ${r.match_all?'all of':'any of'}: ${esc(r.keywords.replace(/\n/g,', '))}</span><br><span class="small">→ ${act(r)}</span>
     <div class="bar"><button class="btn" onclick="applyRule(${r.id})">Apply to existing</button><button class="btn" onclick="editRule=${r.id};rules()">Edit</button><button class="btn" onclick="toggleRule(${r.id})">${r.enabled?'Turn off':'Turn on'}</button><button class="btn bad" onclick="delRule(${r.id})">Delete</button></div></td></tr>`).join('')}</table>`:'<p class="mute">No rules yet. Try: keyword <b>Barclays</b> → tag <b>Banking</b>.</p>'}
     ${rs.length?'<div class="bar"><button class="btn" onclick="applyRule(0)">Apply all rules to existing documents</button></div>':''}</div></div>`}
-async function saveRule(id){const v=i=>$('#r_'+i).value;const body={name:v('name'),keywords:v('kw'),match_all:v('all')==='1',tags:v('tags'),correspondent:v('corr'),doc_type:v('type'),enabled:true};
+async function saveRule(id){const v=i=>$('#r_'+i).value;const body={name:v('name'),keywords:v('kw'),match_all:v('all')==='1',tags:v('tags'),correspondent:v('corr'),doc_type:v('type'),collection:v('coll'),enabled:true};
   try{if(id){const old=(await api('/api/rules')).find(r=>r.id===id);body.enabled=!!old.enabled;await api('/api/rules/'+id,{method:'PUT',json:body})}else await api('/api/rules',{method:'POST',json:body});
     editRule=null;toast(id?'Rule saved':'Rule created — it applies to new documents. Use “Apply to existing” for ones already stored.');rules()}catch(e){toast(e.message)}}
-async function toggleRule(id){const r=(await api('/api/rules')).find(r=>r.id===id);await api('/api/rules/'+id,{method:'PUT',json:{name:r.name,keywords:r.keywords,match_all:!!r.match_all,tags:r.tags,correspondent:r.correspondent,doc_type:r.doc_type,enabled:!r.enabled}});rules()}
+async function toggleRule(id){const r=(await api('/api/rules')).find(r=>r.id===id);await api('/api/rules/'+id,{method:'PUT',json:{name:r.name,keywords:r.keywords,match_all:!!r.match_all,tags:r.tags,correspondent:r.correspondent,doc_type:r.doc_type,collection:r.collection||'',enabled:!r.enabled}});rules()}
 async function delRule(id){if(confirm('Delete this rule? Tags it already added stay on documents.')){await api('/api/rules/'+id,{method:'DELETE'});rules()}}
 async function applyRule(id){const q=id?'rule_id='+id+'&':'';const d=await api('/api/rules/apply?'+q+'dry_run=true');
   if(!d.matched)return toast('No stored documents match.');

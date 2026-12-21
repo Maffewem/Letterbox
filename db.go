@@ -43,7 +43,7 @@ create table if not exists collection_documents(
 create table if not exists rules(
   id integer primary key, name text not null, keywords text not null,
   match_all integer not null default 0, tags text default '', correspondent text default '',
-  doc_type text default '', enabled integer not null default 1);
+  doc_type text default '', enabled integer not null default 1, collection text default '');
 create table if not exists settings(key text primary key, value text);
 create table if not exists events(
   id integer primary key, ts text not null, document_id integer, title text, action text, detail text);
@@ -105,7 +105,32 @@ func openDB() (*sql.DB, error) {
 			return nil, err
 		}
 	}
+	if hasCol, err := tableHasColumn(db, "rules", "collection"); err != nil {
+		return nil, err
+	} else if !hasCol { // upgrade: rules can file documents into a collection
+		if _, err := db.Exec("alter table rules add column collection text default ''"); err != nil {
+			return nil, err
+		}
+	}
 	return db, nil
+}
+
+func tableHasColumn(db *sql.DB, table, col string) (bool, error) {
+	rows, err := db.Query("pragma table_info(" + table + ")")
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull, pk int
+		var dflt sql.NullString
+		if rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk) == nil && name == col {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // tx runs fn in a transaction (commit on success, rollback on error).

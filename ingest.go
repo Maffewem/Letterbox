@@ -214,12 +214,18 @@ func insertDoc(a Analysis, ex Extracted, sha, originalName, ext, rel, thumb, sou
 		for _, tg := range ev.Tags {
 			_ = addTag(t, id, tg)
 		}
+		for _, c := range ev.Collections {
+			fileInCollection(t, id, c)
+		}
 		if err := reindex(t, id); err != nil {
 			return err
 		}
 		detail := fmt.Sprintf("%s; text via %s", source, ex.Method)
 		if len(ev.Matched) > 0 {
 			detail += "; rules: " + strings.Join(ev.Matched, ", ")
+		}
+		if len(ev.Collections) > 0 {
+			detail += "; filed in: " + strings.Join(ev.Collections, ", ")
 		}
 		logEvent(t, &id, a.Title, "ingested", detail)
 		res = IngestResult{ID: id}

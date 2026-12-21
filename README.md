@@ -132,11 +132,17 @@ silently. Documents you already have are not added twice. Limits: 1,000 files pe
 
 Tags still exist too: use them for light labels (*Sensitive*, *Banking*), and collections for "everything about X".
 
+**Drag and drop into a collection.** Drag files onto a collection card on the Collections page, or anywhere on an open
+collection's page, and they are read and filed straight into it. A zip dropped this way is unpacked into the collection
+rather than held as a separate import batch. A file you already have is not stored twice, but is added to the collection.
+
 ## Rules: auto-tag and group
 
 **Rules** tab: "if a document mentions *Barclays* or *Barclaycard* then add tag *Banking*, set sender *Barclays*".
 Whole-word, case-insensitive, any/all keywords. Runs on every new document; "Apply to existing" previews first
 (tags are added; sender/type are only filled in where empty).
+A rule can also **file the document in a collection**, creating it the first time: for example "mentions *hire purchase*
+or *AB12 CDE*" then file in *Car*. Rules only ever add documents to collections, never remove them.
 
 ## Phone / camera
 Tap **Scan**. With a secure (https) address the live camera opens: hold the phone over a page and a **green outline** appears when the whole page is in view, steady, bright and sharp. It then captures by itself (or tap the round button), flattens the page to a straight A4 sheet and cuts the desk away. Swap in the next page, and so on. Tap **Done** to see your pages: rotate, reorder or remove any of them. **Review & save** shows each page full size and only saves once you tick that every page is complete and readable. That tick also records the scan as checked, which counts towards "safe to shred". Pages are assembled into one PDF.

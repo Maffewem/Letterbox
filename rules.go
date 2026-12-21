@@ -19,6 +19,7 @@ type Rule struct {
 	Tags          []string
 	Correspondent string
 	DocType       string
+	Collection    string
 }
 
 var splitTerms = regexp.MustCompile(`[,\n]`)
@@ -39,9 +40,9 @@ func wordPat(term string) *regexp.Regexp {
 }
 
 func loadRules(q Q, ruleID int64) []Rule {
-	query, args := "select id,name,keywords,match_all,tags,correspondent,doc_type from rules where enabled=1 order by id", []any(nil)
+	query, args := "select id,name,keywords,match_all,tags,correspondent,doc_type,coalesce(collection,'') from rules where enabled=1 order by id", []any(nil)
 	if ruleID != 0 {
-		query, args = "select id,name,keywords,match_all,tags,correspondent,doc_type from rules where id=?", []any{ruleID}
+		query, args = "select id,name,keywords,match_all,tags,correspondent,doc_type,coalesce(collection,'') from rules where id=?", []any{ruleID}
 	}
 	rows, err := q.Query(query, args...)
 	if err != nil {
@@ -53,8 +54,8 @@ func loadRules(q Q, ruleID int64) []Rule {
 		var id int64
 		var name, kw string
 		var all int
-		var tags, corr, dtype sql.NullString
-		if rows.Scan(&id, &name, &kw, &all, &tags, &corr, &dtype) != nil {
+		var tags, corr, dtype, coll sql.NullString
+		if rows.Scan(&id, &name, &kw, &all, &tags, &corr, &dtype, &coll) != nil {
 			continue
 		}
 		ts := terms(kw)
@@ -62,7 +63,7 @@ func loadRules(q Q, ruleID int64) []Rule {
 			continue
 		}
 		r := Rule{ID: id, Name: name, All: all != 0, Tags: terms(tags.String),
-			Correspondent: strings.TrimSpace(corr.String), DocType: strings.TrimSpace(dtype.String)}
+			Correspondent: strings.TrimSpace(corr.String), DocType: strings.TrimSpace(dtype.String), Collection: strings.TrimSpace(coll.String)}
 		for _, t := range ts {
 			r.Pats = append(r.Pats, wordPat(t))
 		}
@@ -82,6 +83,7 @@ type RuleResult struct {
 	Tags          []string
 	Correspondent string
 	DocType       string
+	Collections   []string
 	Matched       []string
 }
 
@@ -100,7 +102,7 @@ func (r Rule) matches(hay string) bool {
 
 func evaluate(rules []Rule, hay string) RuleResult {
 	var res RuleResult
-	seen := map[string]bool{}
+	seen, seenColl := map[string]bool{}, map[string]bool{}
 	for _, r := range rules {
 		if !r.matches(hay) {
 			continue
@@ -111,6 +113,10 @@ func evaluate(rules []Rule, hay string) RuleResult {
 				seen[t] = true
 				res.Tags = append(res.Tags, t)
 			}
+		}
+		if r.Collection != "" && !seenColl[strings.ToLower(r.Collection)] {
+			seenColl[strings.ToLower(r.Collection)] = true
+			res.Collections = append(res.Collections, r.Collection)
 		}
 		if res.Correspondent == "" { // first matching rule wins
 			res.Correspondent = r.Correspondent
@@ -179,6 +185,12 @@ func applyExisting(q Q, ruleID int64, dryRun, overwrite bool, docID int64) Apply
 		if trs != nil {
 			trs.Close()
 		}
+		var newColls []string
+		for _, c := range ev.Collections {
+			if !inCollectionNamed(q, d.id, c) {
+				newColls = append(newColls, c)
+			}
+		}
 		var newTags []string
 		for _, t := range ev.Tags {
 			if !have[strings.ToLower(t)] {
@@ -187,7 +199,7 @@ func applyExisting(q Q, ruleID int64, dryRun, overwrite bool, docID int64) Apply
 		}
 		setCorr := ev.Correspondent != "" && (overwrite || !d.corrID.Valid)
 		setType := ev.DocType != "" && (overwrite || d.doctype == "" || d.doctype == "Other")
-		if len(newTags) > 0 || setCorr || setType {
+		if len(newTags) > 0 || len(newColls) > 0 || setCorr || setType {
 			res.Changed++
 		}
 		if dryRun {
@@ -195,6 +207,9 @@ func applyExisting(q Q, ruleID int64, dryRun, overwrite bool, docID int64) Apply
 		}
 		for _, t := range newTags {
 			_ = addTag(q, d.id, t)
+		}
+		for _, c := range newColls {
+			fileInCollection(q, d.id, c)
 		}
 		if setCorr {
 			if cid, err := getOrCreate(q, "correspondents", ev.Correspondent); err == nil {
@@ -209,4 +224,27 @@ func applyExisting(q Q, ruleID int64, dryRun, overwrite bool, docID int64) Apply
 		}
 	}
 	return res
+}
+
+// inCollectionNamed reports whether the document is already in the collection with this name.
+func inCollectionNamed(q Q, docID int64, name string) bool {
+	return len(queryMaps(q, `select 1 from collections c join collection_documents x on x.collection_id=c.id
+		where x.document_id=? and c.name=? collate nocase`, docID, name)) > 0
+}
+
+// fileInCollection adds the document to the collection called name, creating a plain collection if there is none yet.
+func fileInCollection(q Q, docID int64, name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	var cid int64
+	if rows := queryMaps(q, "select id from collections where name=? collate nocase", name); len(rows) > 0 {
+		cid, _ = rows[0]["id"].(int64)
+	} else if id, err := createCollection(q, name, "collection", "Filled by a rule"); err == nil {
+		cid = id
+	}
+	if cid != 0 {
+		addToCollection(q, cid, docID)
+	}
 }

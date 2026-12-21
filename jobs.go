@@ -57,6 +57,9 @@ type Job struct {
 	done     bool
 	dir      string
 	wg       sync.WaitGroup
+	// collection, when set, is where everything in this job is filed as it is read (no held import batch)
+	collection     int64
+	collectionName string
 }
 
 var (
@@ -112,13 +115,13 @@ func (j *Job) snapshot() map[string]any {
 					}
 				}
 			}
-			if c.Batch != nil && j.done {
+			if c.Batch != nil && j.done && j.collection == 0 {
 				batches = append(batches, *c.Batch)
 			}
 		}
 		items = append(items, c)
 	}
-	return map[string]any{"id": j.ID, "done": j.done, "items": items, "batches": batches}
+	return map[string]any{"id": j.ID, "done": j.done, "items": items, "batches": batches, "collection": j.collection, "collection_name": j.collectionName}
 }
 
 // start runs the job in the background. The caller has already written every file into j.dir.
@@ -204,6 +207,9 @@ func (j *Job) ingest(it *jobItem, path, name string) {
 	switch {
 	case err == nil:
 		it.DocID = res.ID
+		if j.collection != 0 { // dropped onto a collection: file it there, even if it was already stored
+			addToCollection(DB, j.collection, res.ID)
+		}
 		if res.Duplicate {
 			it.Stage = "duplicate"
 		} else {
@@ -276,6 +282,31 @@ func (j *Job) finishBatches() {
 			continue
 		}
 		bi := it.Batch
+		if j.collection != 0 { // the files went straight into the chosen collection
+			j.mu.Lock()
+			for _, k := range j.children {
+				if k.parent != it {
+					continue
+				}
+				switch k.Stage {
+				case "error":
+					bi.Failed++
+					bi.Skipped = append(bi.Skipped, zipSkip{k.Name, k.Error})
+				case "duplicate":
+					bi.Dup++
+				case "done":
+					bi.Added++
+				}
+			}
+			bi.ID, bi.Name = j.collection, j.collectionName
+			it.Stage = "done"
+			if bi.Added+bi.Dup == 0 {
+				bi.Error = "nothing in this zip could be added"
+				it.Stage, it.Error = "error", bi.Error
+			}
+			j.mu.Unlock()
+			continue
+		}
 		var ids []int64
 		j.mu.Lock()
 		for _, k := range j.children {

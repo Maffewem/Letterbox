@@ -87,3 +87,12 @@ func TestCleanPhotoRuns(t *testing.T) {
 	}
 	_ = strings.TrimSpace
 }
+
+// callList is call for endpoints that answer with a JSON array.
+func callList(h http.Handler, path string) (int, []map[string]any) {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+	var out []map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec.Code, out
+}

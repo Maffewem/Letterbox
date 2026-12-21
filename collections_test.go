@@ -188,3 +188,104 @@ func TestUploadReturnsAtOnceAndJobIsListed(t *testing.T) {
 		t.Fatal("unknown job should be 404")
 	}
 }
+
+func uploadInto(h http.Handler, collection int, name, text string) map[string]any {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("collection", itoa(collection))
+	fw, _ := mw.CreateFormFile("files", name)
+	fw.Write([]byte(text))
+	mw.Close()
+	req := httptest.NewRequest("POST", "/api/documents", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if rec.Code != 202 {
+		return map[string]any{"code": float64(rec.Code)}
+	}
+	return waitJob(h, out)
+}
+
+func TestRuleFilesIntoCollection(t *testing.T) {
+	h := setup(t)
+	old := upload(h, "old.txt", samples["gas"]) // stored before the rule exists
+	code, _ := call(h, "POST", "/api/rules", map[string]any{"name": "Car", "keywords": "british gas, hire purchase", "collection": "Car"})
+	if code != 200 {
+		t.Fatalf("rule with only a collection should be allowed: %d", code)
+	}
+	fin := upload(h, "agreement.txt", "Hire Purchase Agreement\nCash price £18,500\nRepresentative APR 7.9%\nTotal amount payable £22,190")
+	_, cs := callList(h, "/api/collections")
+	if len(cs) != 1 || cs[0]["name"] != "Car" {
+		t.Fatalf("the rule should create the Car collection: %v", cs)
+	}
+	cid := int(cs[0]["id"].(float64))
+	if _, l := call(h, "GET", "/api/documents?collection="+itoa(cid), nil); l["total"].(float64) != 1 {
+		t.Fatalf("new document should be filed in Car: %v", l["total"])
+	}
+	// applying to existing documents files the earlier one too, and doing it twice changes nothing more
+	_, a := call(h, "POST", "/api/rules/apply?dry_run=false", nil)
+	if a["changed"].(float64) != 1 {
+		t.Fatalf("one stored document should be filed: %v", a)
+	}
+	_, a = call(h, "POST", "/api/rules/apply?dry_run=false", nil)
+	if a["changed"].(float64) != 0 {
+		t.Fatalf("second run should change nothing: %v", a)
+	}
+	if _, l := call(h, "GET", "/api/documents?collection="+itoa(cid), nil); l["total"].(float64) != 2 {
+		t.Fatal("both documents should now be in Car")
+	}
+	_ = old
+	_ = fin
+}
+
+func TestUploadIntoCollectionAndZip(t *testing.T) {
+	h := setup(t)
+	_, c := call(h, "POST", "/api/collections", map[string]any{"name": "House purchase"})
+	cid := int(c["id"].(float64))
+	r := uploadInto(h, cid, "p60.txt", samples["p60"])
+	if r["code"] != nil || r["results"].([]any)[0].(map[string]any)["id"] == nil {
+		t.Fatalf("%v", r)
+	}
+	// the same file dropped again is not stored twice but is still in the collection
+	r = uploadInto(h, cid, "p60-again.txt", samples["p60"])
+	if r["results"].([]any)[0].(map[string]any)["duplicate"] != true {
+		t.Fatalf("%v", r)
+	}
+	if _, l := call(h, "GET", "/api/documents?collection="+itoa(cid), nil); l["total"].(float64) != 1 {
+		t.Fatalf("one document in the collection: %v", l["total"])
+	}
+	// a zip dropped on a collection goes straight in: no held import batch
+	var zb bytes.Buffer
+	zw := zip.NewWriter(&zb)
+	w, _ := zw.Create("a/gas.txt")
+	w.Write([]byte(samples["gas"]))
+	zw.Close()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("collection", itoa(cid))
+	fw, _ := mw.CreateFormFile("files", "pack.zip")
+	fw.Write(zb.Bytes())
+	mw.Close()
+	req := httptest.NewRequest("POST", "/api/documents", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var started map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &started)
+	out := waitJob(h, started)
+	if bs, _ := out["batches"].([]any); len(bs) != 0 {
+		t.Fatalf("no import batch expected: %v", out["batches"])
+	}
+	if _, l := call(h, "GET", "/api/documents?collection="+itoa(cid), nil); l["total"].(float64) != 2 {
+		t.Fatalf("zip contents should be in the collection: %v", l["total"])
+	}
+	_, cs := callList(h, "/api/collections")
+	if len(cs) != 1 {
+		t.Fatalf("no extra collection should appear: %v", cs)
+	}
+	if code := uploadInto(h, 9999, "x.txt", "hello")["code"]; code != float64(404) {
+		t.Fatalf("unknown collection should be refused: %v", code)
+	}
+}

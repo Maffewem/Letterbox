@@ -241,6 +241,19 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j := &Job{ID: newJobID(), Created: time.Now(), dir: dir}
+	if v := strings.TrimSpace(r.FormValue("collection")); v != "" { // dropped onto a collection
+		cid, err := strconv.ParseInt(v, 10, 64)
+		var cn string
+		if rows := queryMaps(DB, "select name from collections where id=?", cid); err == nil && len(rows) > 0 {
+			cn = str(rows[0]["name"])
+		}
+		if cn == "" {
+			os.RemoveAll(dir)
+			httpErr(w, 404, "That collection no longer exists")
+			return
+		}
+		j.collection, j.collectionName = cid, cn
+	}
 	var singles []*jobItem
 	allImg := true
 	for i, h := range headers {
@@ -971,6 +984,7 @@ type RuleIn struct {
 	Tags          string `json:"tags"`
 	Correspondent string `json:"correspondent"`
 	DocType       string `json:"doc_type"`
+	Collection    string `json:"collection"`
 	Enabled       *bool  `json:"enabled"`
 }
 
@@ -978,8 +992,8 @@ func (r RuleIn) check() string {
 	if len(terms(r.Keywords)) == 0 {
 		return "Add at least one keyword"
 	}
-	if len(terms(r.Tags)) == 0 && strings.TrimSpace(r.Correspondent) == "" && r.DocType == "" {
-		return "Choose what the rule should do: add tags, set the sender, or set the type"
+	if len(terms(r.Tags)) == 0 && strings.TrimSpace(r.Correspondent) == "" && r.DocType == "" && strings.TrimSpace(r.Collection) == "" {
+		return "Choose what the rule should do: add tags, set the sender or type, or file it in a collection"
 	}
 	if r.DocType != "" {
 		ok := false
@@ -1008,7 +1022,7 @@ func (r RuleIn) args() []any {
 	if r.MatchAll {
 		all = 1
 	}
-	return []any{name, r.Keywords, all, r.Tags, strings.TrimSpace(r.Correspondent), r.DocType, en}
+	return []any{name, r.Keywords, all, r.Tags, strings.TrimSpace(r.Correspondent), r.DocType, strings.TrimSpace(r.Collection), en}
 }
 
 func readRule(w http.ResponseWriter, r *http.Request) (RuleIn, bool) {
@@ -1033,7 +1047,7 @@ func (s *Server) createRule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := DB.Exec("insert into rules(name,keywords,match_all,tags,correspondent,doc_type,enabled) values(?,?,?,?,?,?,?)", in.args()...)
+	res, err := DB.Exec("insert into rules(name,keywords,match_all,tags,correspondent,doc_type,collection,enabled) values(?,?,?,?,?,?,?,?)", in.args()...)
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -1052,7 +1066,7 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "Not Found")
 		return
 	}
-	if _, err := DB.Exec("update rules set name=?,keywords=?,match_all=?,tags=?,correspondent=?,doc_type=?,enabled=? where id=?", append(in.args(), id)...); err != nil {
+	if _, err := DB.Exec("update rules set name=?,keywords=?,match_all=?,tags=?,correspondent=?,doc_type=?,collection=?,enabled=? where id=?", append(in.args(), id)...); err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}

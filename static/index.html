@@ -154,20 +154,25 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   .row2{gap:8px}table td,table th{padding:8px 6px}
   #scanbox{border-radius:16px 16px 0 0!important}#scan{align-items:flex-end!important;padding:0!important}#scanbox{width:100%!important}
 }
+#gate{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}#gate.hide{display:none}
+#gate form{width:min(360px,100%);margin:auto}#gate h1{margin:0 0 4px;font-size:22px}#gate .btn{width:100%;margin-top:16px;min-height:44px}#gate .err{color:var(--bad);margin:10px 0 0}
+.pf label{display:block;margin-top:10px}.pf input{width:100%}#acct{margin-left:8px;white-space:nowrap}
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></symbol><symbol id="i-docs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></symbol><symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol><symbol id="i-paper" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/><path d="M10 13h4"/></symbol><symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.6-7.9A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/></symbol><symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></symbol><symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-rotl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></symbol><symbol id="i-rotr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></symbol><symbol id="i-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></symbol><symbol id="i-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></symbol><symbol id="i-log" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></symbol><symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol></defs></svg>
+<div id="gate" class="hide"></div>
 <div class="shell">
 <aside id="rail"><div class="logo">Letter<span>box</span></div>
   <nav id="nav" aria-label="Main">
-    <a data-v="home"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a><a data-v="docs"><svg class="ic" aria-hidden="true"><use href="#i-docs"/></svg>Documents</a><a data-v="collections"><svg class="ic" aria-hidden="true"><use href="#i-grid"/></svg>Collections<b id="heldbadge" class="chip warn hide" style="margin-left:auto"></b></a><a data-v="paper"><svg class="ic" aria-hidden="true"><use href="#i-paper"/></svg>Paper</a><a data-v="rules"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg>Rules</a><a data-v="log"><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Activity</a>
+    <a data-v="home"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a><a data-v="docs"><svg class="ic" aria-hidden="true"><use href="#i-docs"/></svg>Documents</a><a data-v="collections"><svg class="ic" aria-hidden="true"><use href="#i-grid"/></svg>Collections<b id="heldbadge" class="chip warn hide" style="margin-left:auto"></b></a><a data-v="paper"><svg class="ic" aria-hidden="true"><use href="#i-paper"/></svg>Paper</a><a data-v="rules"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg>Rules</a><a data-v="log"><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Activity</a><a data-v="account"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>People &amp; sign-in</a>
   </nav>
   <div class="railbtns"><button class="btn pri" onclick="openScan()"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg> Scan</button><button class="btn" onclick="pick.click()"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg> Upload</button></div>
 </aside>
 <div class="col">
 <header><div class="logo mlogo">Letter<span>box</span></div>
   <div class="sw"><input id="q" type="search" autocomplete="off" placeholder="Search everything — e.g. “british gas 2025”, “MOT”, “LS6 2QR”"><div id="sug"></div><span id="cmdk">/</span></div>
+  <button class="btn" id="acct" aria-label="People and sign-in" onclick="go('account')"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></button>
   <input id="pick" type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.webp,.zip,.heic,.heif">
 </header>
 <div id="storewarn" role="alert" class="banner hide" style="margin:12px 16px 0"></div>
@@ -202,6 +207,7 @@ let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.style.display
 async function api(url,opt={}){
   if(opt.json){opt.headers={'Content-Type':'application/json'};opt.body=JSON.stringify(opt.json)}
   const r=await fetch(url,opt);
+  if(r.status===401&&!url.startsWith('/api/login'))showGate();
   if(!r.ok){let d;try{d=(await r.json()).detail}catch{}; const e=new Error(typeof d==='string'?d:(d&&d.message)||r.statusText);e.detail=d;e.status=r.status;throw e}
   return r.json();
 }
@@ -209,7 +215,7 @@ const state={v:'home',f:{type:'',correspondent:'',tag:'',tax_year:'',reviewed:''
 let queue=[];
 
 /* ---------- navigation ---------- */
-const VIEWS=['home','docs','collections','paper','rules','log'];
+const VIEWS=['home','docs','collections','paper','rules','log','account'];
 document.querySelectorAll('#nav a[data-v],#tabs a[data-v]').forEach(a=>a.onclick=()=>{if(a.dataset.v==='docs')state.f.collection='';go(a.dataset.v)});
 function mark(v){document.querySelectorAll('#nav a,#tabs a[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===v))}
 function go(v){if(location.hash!=='#'+v)history.pushState(null,'','#'+v);route()}
@@ -249,7 +255,61 @@ $('#q').onkeydown=e=>{const items=[...sug.querySelectorAll('a')],cur=sug.querySe
   else if(e.key==='Enter'){if(cur)sug.onmousedown({preventDefault(){},target:cur});else{addRecent(e.target.value);sugHide();clearTimeout(qt);state.q=e.target.value;go('docs')}}
   else if(e.key==='Escape')sugHide()};
 async function render(){state.meta=await api('/api/meta');const hb=$('#heldbadge');if(hb){const h=(state.meta.held||{}).docs||0;hb.textContent=h;hb.classList.toggle('hide',!h)}
-  ({home,docs,collections,paper,rules,log}[state.v])();scrollTo(0,0)}
+  ({home,docs,collections,paper,rules,log,account}[state.v])();scrollTo(0,0)}
+
+/* ---------- sign-in, people and accounts ---------- */
+let sess={accounts:false,locked:false,user:null};
+const isAdmin=()=>!sess.user||sess.user.admin;
+function showGate(){const g=$('#gate');if(!g.classList.contains('hide'))return;
+  fetch('/api/session').then(r=>r.json()).then(x=>{sess=x;if(!x.locked)return;hideDrawer();$('#main').innerHTML='';g.classList.remove('hide');drawGate()})}
+function drawGate(){const g=$('#gate');
+  g.innerHTML=`<form class="card pf" method="post" action="/api/login"><h1>Letterbox</h1><p class="mute" style="margin:0">Sign in to see your documents.</p>
+    ${sess.accounts?'<label for="g_u">Username</label><input id="g_u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>':''}
+    <label for="g_p">Password</label><input id="g_p" name="password" type="password" autocomplete="current-password" required>
+    <div id="g_cw" class="hide"><label for="g_c">6-digit code from your authenticator app</label><input id="g_c" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></div>
+    <p class="err small" id="g_e" role="alert"></p><button class="btn pri">Sign in</button></form>`;
+  g.querySelector('form').onsubmit=async e=>{e.preventDefault();$('#g_e').textContent='';
+    try{const r=await api('/api/login',{method:'POST',json:{username:$('#g_u')?.value||'',password:$('#g_p').value,code:$('#g_c').value}});
+      if(r.need_code){$('#g_cw').classList.remove('hide');$('#g_c').focus();return}
+      location.reload()}catch(x){$('#g_e').textContent=x.message}};
+  (g.querySelector('input')).focus()}
+async function signOut(){try{localStorage.removeItem('lb_recent')}catch{}await api('/api/logout',{method:'POST'});location.hash='';location.reload()}
+const pwField=(id,label,ac='new-password')=>`<label for="${id}">${label}</label><input id="${id}" type="password" autocomplete="${ac}">`;
+async function account(){
+  sess=await api('/api/session');const u=sess.user;
+  if(!sess.accounts){$('#main').innerHTML=`<h1 class="pt">People &amp; sign-in</h1>
+    <div class="card pf" style="max-width:460px"><h2>Give each person their own sign-in</h2>
+    <p class="mute small">Everything already stored becomes yours. New documents are private to whoever adds them until they share them with the household.</p>
+    <label for="a_n">Your name</label><input id="a_n" autocomplete="name"><label for="a_u">Username</label><input id="a_u" autocomplete="username" autocapitalize="none">
+    ${pwField('a_p','Password (at least 10 characters)')}${pwField('a_p2','Password again')}
+    <div class="bar"><button class="btn pri" onclick="setupAccounts()">Create my account</button>${sess.server_password?'<button class="btn" onclick="signOut()">Sign out</button>':''}</div></div>`;return}
+  const [people,log]=await Promise.all([api('/api/users'),api('/api/signins')]);
+  $('#main').innerHTML=`<h1 class="pt">People &amp; sign-in</h1><div class="grid g2">
+  <div class="card pf"><h2>${esc(u.name)}</h2><p class="mute small">Signed in as ${esc(u.username)}${u.admin?' · administrator':''}</p>
+    <div class="bar"><button class="btn" onclick="signOut()">Sign out</button></div>
+    <h2>Change password</h2>${pwField('p_c','Current password','current-password')}${pwField('p_n','New password')}<div class="bar"><button class="btn" onclick="changePassword()">Change password</button></div>
+    <h2>Two-step sign-in ${u.two_step?'<span class="chip ok">On</span>':'<span class="chip">Off</span>'}</h2>
+    <p class="mute small">Asks for a code from an authenticator app on your phone as well as your password.</p>
+    ${pwField('t_p','Current password','current-password')}<div class="bar"><button class="btn" onclick="twoStep('${u.two_step?'off':'start'}')">${u.two_step?'Turn off':'Set up'}</button></div><div id="t_box"></div></div>
+  <div class="card pf"><h2>People</h2><table>${people.map(p=>`<tr><td>${esc(p.name)}${p.username?`<br><span class="mute small">${esc(p.username)}${p.admin?' · administrator':''}${p.disabled?' · switched off':''}</span>`:''}</td><td style="text-align:right">${u.admin&&p.id!==u.id?`<button class="btn" onclick="resetFor(${p.id})">Reset password</button> <button class="btn" onclick="setDisabled(${p.id},${!p.disabled})">${p.disabled?'Switch on':'Switch off'}</button>`:''}</td></tr>`).join('')}</table>
+    ${u.admin?`<h2>Add someone</h2><label for="n_n">Name</label><input id="n_n"><label for="n_u">Username</label><input id="n_u" autocapitalize="none">${pwField('n_p','Temporary password (they can change it)')}<div class="bar"><button class="btn pri" onclick="addPerson()">Add person</button></div>`:''}</div>
+  </div><div class="card" style="margin-top:16px"><h2>Sign-in history</h2><table><tr><th>When</th><th>Who</th><th>What</th><th>From</th></tr>${log.slice(0,30).map(x=>`<tr><td>${dmyt(x.ts)}</td><td>${esc(x.username)}</td><td>${esc(x.what)}</td><td class="mute small">${esc(x.ip)}</td></tr>`).join('')}</table></div>`}
+const post=async(url,json,method='POST')=>{try{return await api(url,{method,json})}catch(e){toast(e.message);return null}};
+async function setupAccounts(){if($('#a_p').value!==$('#a_p2').value)return toast('The two passwords do not match');
+  if(await post('/api/setup',{name:$('#a_n').value,username:$('#a_u').value,password:$('#a_p').value}))location.reload()}
+async function changePassword(){if(await post('/api/account/password',{current:$('#p_c').value,new:$('#p_n').value})){toast('Password changed. Other devices are signed out.');account()}}
+async function twoStep(action){const r=await post('/api/account/two-step',{action,password:$('#t_p').value});if(!r)return;
+  if(action==='off'){toast('Two-step sign-in is off');return account()}
+  $('#t_box').innerHTML=`<p class="small">In your authenticator app choose “enter a setup key” and type this:</p><p><code style="word-break:break-all;font-size:16px">${esc(r.secret.match(/.{1,4}/g).join(' '))}</code></p><p class="small"><a href="${esc(r.uri)}">Or tap here on the phone that has the app</a></p><label for="t_c">Then enter the 6-digit code it shows</label><input id="t_c" inputmode="numeric" maxlength="7"><div class="bar"><button class="btn pri" onclick="twoStepConfirm()">Turn on</button></div>`}
+async function twoStepConfirm(){if(await post('/api/account/two-step',{action:'confirm',code:$('#t_c').value})){toast('Two-step sign-in is on');account()}}
+async function addPerson(){if(await post('/api/users',{name:$('#n_n').value,username:$('#n_u').value,password:$('#n_p').value})){toast('Added');account()}}
+async function resetFor(id){const p=prompt('New temporary password (at least 10 characters). They will be signed out and two-step sign-in is removed.');
+  if(p&&await post('/api/users/'+id,{password:p},'PATCH')){toast('Password reset');account()}}
+async function setDisabled(id,disabled){if(await post('/api/users/'+id,{disabled},'PATCH'))account()}
+function whoBox(d){const mine=d.mine!==false;
+  return `<div class="box"><b>Who is it for?</b>
+    <div class="bar" style="margin:6px 0 0"><input id="f_person" list="people" placeholder="e.g. Sam, the children, the car" value="${esc(d.person||'')}" style="flex:1;min-width:140px" onchange="save({person:this.value},true)"><datalist id="people">${(state.meta.people||[]).map(p=>`<option value="${esc(p.name)}">`).join('')}</datalist></div>
+    ${sess.accounts?`<p class="small mute" style="margin:8px 0 6px">${d.shared?(mine?'Shared: everyone in the household can see and edit this.':'Shared with the household by '+esc(d.owner_name||'someone')+'.'):'Private: only you can see this.'}</p>${mine?`<div class="bar" style="margin:0"><button class="btn" onclick="save({shared:${!d.shared}},true)">${d.shared?'Make private':'Share with household'}</button></div>`:''}`:''}</div>`}
 
 /* ---------- home ---------- */
 const todayISO=()=>new Date().toISOString().slice(0,10);
@@ -288,7 +348,7 @@ async function home(){
   <div class="stats">
     <button class="stat" onclick="state.f.reviewed='false';go('docs')"><span class="mute small">To review</span><span class="big">${t.inbox||0}</span><span class="mute small">${t.inbox?'Tap to check what was filled in':'All caught up'}</span></button>
     <button class="stat" onclick="go('paper')"><span class="mute small">Paper still at home</span><span class="big">${t.paper_left||0}</span><span class="mute small">${t.shredded||0} destroyed so far</span></button>
-    <div class="stat static"><span class="mute small">Backup</span><span style="font-size:18px;font-weight:600;margin:4px 0">${m.last_backup?'Backed up':'Not backed up'}</span>${lb}<span><button class="btn pri" id="bk">Back up now</button> <span class="small mute" id="bkm"></span></span></div>
+    <div class="stat static" ${isAdmin()?'':'hidden'}><span class="mute small">Backup</span><span style="font-size:18px;font-weight:600;margin:4px 0">${m.last_backup?'Backed up':'Not backed up'}</span>${lb}<span><button class="btn pri" id="bk">Back up now</button> <span class="small mute" id="bkm"></span></span></div>
   </div>
   <div class="grid g2">
     <div class="card"><h2>Coming up</h2>${rem.length?`<table>${rem.map(r=>`<tr class="row" onclick="openDoc(${r.id})"><td>${dmy(r.due_date)}<br><span class="chip ${r.days<0?'bad':r.days<=14?'warn':''}">${r.days<0?-r.days+' days ago':r.days===0?'today':r.days>60?'in '+Math.round(r.days/30)+' months':'in '+r.days+' days'}</span></td><td>${r.expiry?'<span class="mute small">Expires</span><br>':''}${esc(r.title)}${r.amount?'<br><span class="mute small">'+gbp(r.amount)+'</span>':''}</td></tr>`).join('')}</table>`:'<p class="mute">Nothing due in the next 90 days. Dates after words like “expires” or “payment due” are picked up automatically.</p>'}</div>
@@ -299,7 +359,7 @@ async function home(){
     <div>Add documents by dragging files (or whole folders) onto this window, with Upload, or by dropping them in the <code>consume</code> folder. Several photos of one letter? Use Scan.</div>
     ${m.email_in&&m.email_in.enabled?`<div>Email-in is on: forward bills to your Letterbox mailbox. ${m.email_in.error?`<span style="color:var(--bad)">Problem: ${esc(m.email_in.error)}</span>`:m.email_in.last_ok?'Last checked '+dmyt(m.email_in.last_ok)+'.':'Checking…'}</div>`:''}
     <div><a href="#log">Activity log</a></div></div>`;
-  $('#bk').onclick=async e=>{e.target.disabled=true;$('#bkm').textContent='Working…';try{const r=await api('/api/backup',{method:'POST'});toast('Backup created: '+r.name);render()}catch(x){toast(x.message);e.target.disabled=false}};
+  if($('#bk'))$('#bk').onclick=async e=>{e.target.disabled=true;$('#bkm').textContent='Working…';try{const r=await api('/api/backup',{method:'POST'});toast('Backup created: '+r.name);render()}catch(x){toast(x.message);e.target.disabled=false}};
 }
 
 /* ---------- documents ---------- */
@@ -313,8 +373,8 @@ async function docs(){
   for(const k in state.f)if(state.f[k])p.set(k,state.f[k]);
   const r=await api('/api/documents?'+p);if(my!==dseq)return;state.list=r.items.map(d=>d.id);
   const active=Object.entries(state.f).filter(([k,v])=>v&&k!=='reviewed'),inbox=state.f.reviewed==='false',vm=viewMode();
-  const meta=d=>`${esc(d.correspondent||'Sender unknown')} · ${esc(d.doc_type)}`;
-  const chips=d=>`${d.deep?'<span class="chip" title="Skimmed quickly; Letterbox is still reading it in detail">Reading…</span>':''}${d.held?'<span class="chip warn">Held</span>':''}${!d.reviewed?'<span class="chip warn">Review</span>':''}${d.archived?'<span class="chip">Archived</span>':d.review_on&&d.review_on<=todayISO()?'<span class="chip warn">Revisit due</span>':''}${d.tags.map(t=>`<span class="chip ${t==='Needs OCR'?'warn':t==='Sensitive'?'bad':''}">${esc(t)}</span>`).join('')}${d.physical==='shredded'?'<span class="chip ok">Paper gone</span>':''}`;
+  const meta=d=>`${esc(d.correspondent||'Sender unknown')} · ${esc(d.doc_type)}${d.person?' · '+esc(d.person):''}`;
+  const chips=d=>`${d.deep?'<span class="chip" title="Skimmed quickly; Letterbox is still reading it in detail">Reading…</span>':''}${d.held?'<span class="chip warn">Held</span>':''}${sess.accounts&&d.shared?'<span class="chip">Shared</span>':''}${!d.reviewed?'<span class="chip warn">Review</span>':''}${d.archived?'<span class="chip">Archived</span>':d.review_on&&d.review_on<=todayISO()?'<span class="chip warn">Revisit due</span>':''}${d.tags.map(t=>`<span class="chip ${t==='Needs OCR'?'warn':t==='Sensitive'?'bad':''}">${esc(t)}</span>`).join('')}${d.physical==='shredded'?'<span class="chip ok">Paper gone</span>':''}`;
   const tk=`<span class="tk">${I('check')}</span>`;
   const item=vm==='grid'?d=>`<div class="doc${state.sel&&state.sel.has(d.id)?' picked':''}" data-id="${d.id}" onclick="cardClick(${d.id})">${tk}
       <div class="th">${d.has_thumb?`<img loading="lazy" decoding="async" alt="" src="/api/documents/${d.id}/thumb">`:''}</div><div class="bd"><b>${esc(d.title)}</b><span class="mute small">${dmy(d.doc_date)||'No date'}${d.amount!=null?' · '+gbp(d.amount):''}</span><br>${d.snippet?`<span class="small mute">${hl(d.snippet)}</span><br>`:''}${chips(d)}</div></div>`
@@ -329,7 +389,7 @@ async function docs(){
     ${col?collHead(col):''}<div class="tools"><button class="pill ${inbox?'on':''}" onclick="state.f.reviewed='${inbox?'':'false'}';docs()">To review${m.totals.inbox?` (${m.totals.inbox})`:''}</button>
       <button class="pill ${state.f.revisit==='due'?'on':''}" onclick="state.f.revisit='${state.f.revisit==='due'?'':'due'}';docs()">Revisit due${m.revisit.due?` (${m.revisit.due})`:''}</button>
       ${m.revisit.archived||state.f.archived?`<button class="pill ${state.f.archived?'on':''}" onclick="state.f.archived='${state.f.archived?'':'true'}';docs()">Archived (${m.revisit.archived})</button>`:''}
-      ${sel('type','Type',m.types)}${sel('correspondent','From',m.correspondents)}${sel('tax_year','Tax year',m.tax_years)}${m.tags.length?sel('tag','Tag',m.tags):''}
+      ${sel('type','Type',m.types)}${sel('correspondent','From',m.correspondents)}${sel('tax_year','Tax year',m.tax_years)}${m.tags.length?sel('tag','Tag',m.tags):''}${(m.people||[]).length?sel('person','Person',m.people):''}
       ${(active.length||inbox||state.q)?`<button class="btn" onclick="state.f={type:'',correspondent:'',tag:'',tax_year:'',reviewed:'',revisit:'',archived:'',collection:''};state.q='';$('#q').value='';docs()">Clear all</button>`:''}</div>
     <p class="mute small" style="margin:0 0 10px">${r.total} document${r.total==1?'':'s'}${state.q?` matching “${esc(state.q)}”`:''}</p>
     ${r.items.length?(vm==='grid'?`<div class="docs">${r.items.map(item).join('')}</div>`:`<div class="rows">${r.items.map(item).join('')}</div>`):`<div class="card mute">${r.total===0&&!m.totals.docs?'No documents yet. Scan or upload your first one from Home.':'Nothing matches. Try fewer words or clear a filter.'}</div>`}</div>`;
@@ -396,7 +456,7 @@ function drawSel(){const el=$('#selbar');if(!state.sel){el.classList.add('hide')
    <button class="btn" ${d} onclick="bulkTag()">Tag</button>
    <input id="bc" list="cl3" placeholder="Add to collection…" style="min-width:150px"><datalist id="cl3">${(state.meta.collections||[]).filter(c=>c.kind!=='batch').map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>
    <button class="btn" ${d} onclick="bulkColl()">Add</button>
-   <button class="btn bad" ${d} onclick="bulkShred([...state.sel])">Paper shredded</button>`}
+   <button class="btn bad" ${d} onclick="bulkShred([...state.sel])">Paper shredded</button>${sess.accounts?`<button class="btn" ${d} onclick="bulkDo({shared:true},'shared with household')">Share</button>`:''}`}
 async function bulkDo(body,msg){if(!state.sel||!state.sel.size)return;
   try{const r=await api('/api/documents/bulk',{method:'POST',json:{ids:[...state.sel],...body}});toast(`${r.done} ${msg}`);state.meta=await api('/api/meta');docs()}catch(e){toast(e.message)}}
 async function collByName(n){n=n.trim();if(!n)return null;const f=(state.meta.collections||[]).find(c=>c.name.toLowerCase()===n.toLowerCase());if(f)return f.id;return (await api('/api/collections',{method:'POST',json:{name:n}})).id}
@@ -455,7 +515,7 @@ function drawDoc(){
   <div class="bar" style="margin-top:0"><button class="btn" onclick="closeDoc()">← Back</button>
     <button class="btn mo" onclick="$('#prev').classList.toggle('hide')"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg> Show / hide scan</button>
     <a class="btn" href="/api/documents/${d.id}/file?download=true">Download</a></div>
-  ${dupBox(d)}${review}${revisitBox(d)}${collBox(d)}<div id="formbox" class="${!d.reviewed&&!editing?'hide':''}">
+  ${dupBox(d)}${review}${whoBox(d)}${revisitBox(d)}${collBox(d)}<div id="formbox" class="${!d.reviewed&&!editing?'hide':''}">
   <label>Title</label><input id="f_title" value="${esc(d.title)}">
   <div class="row2"><div><label>Document date</label><input type="date" id="f_doc_date" value="${d.doc_date||''}"></div>
     <div><label>Due / expires</label><input type="date" id="f_due_date" value="${d.due_date||''}"></div></div>
@@ -487,7 +547,7 @@ function drawDoc(){
   <div class="small mute">${r.keep_until?`Suggested minimum retention until <b>${dmy(r.keep_until)}</b>. `:''}${esc(r.basis)}<br>
    Text from ${esc(d.ocr_method)} · ${d.pages} page${d.pages==1?'':'s'} · added ${dmyt(d.added)}</div>
   <details style="margin-top:10px"><summary class="small mute">Extracted text</summary><pre class="small" style="white-space:pre-wrap;max-height:240px;overflow:auto">${esc(d.content||'(no text — OCR needed)')}</pre></details>
-  <div class="bar"><button class="btn bad" onclick="del()">Delete digital copy</button></div>`;
+  ${d.mine===false?'':'<div class="bar"><button class="btn bad" onclick="del()">Delete digital copy</button></div>'}`;
 }
 function fields(){const v=i=>$('#f_'+i).value;return{title:v('title'),doc_date:v('doc_date')||null,due_date:v('due_date')||null,correspondent:v('correspondent'),doc_type:v('doc_type'),tax_year:v('tax_year')||null,amount:v('amount')===''?null:parseFloat(v('amount')),reference:v('reference'),notes:v('notes'),tags:v('tags').split(',').map(s=>s.trim()).filter(Boolean)}}
 async function save(extra={},quiet){try{const before=cur.correspondent||'';
@@ -860,7 +920,7 @@ setInterval(async()=>{if(!state.meta||!state.meta.deep_pending||document.hidden)
     if(m.deep_pending<was&&!$('#drawer').classList.contains('on')&&!state.sel){if(state.v==='docs')docs();else if(state.v==='home')home()}}catch{}},6000);
 /* documents stored somewhere that a redeploy would wipe: say so on every page */
 api('/api/meta').then(m=>{const s=m.storage;if(s&&!s.persistent){const w=$('#storewarn');w.innerHTML='<b>Your documents are not safe yet.</b> '+esc(s.warning);w.classList.remove('hide')}}).catch(()=>{});
-route();resumeJobs();
+fetch('/api/session').then(r=>r.json()).then(x=>{sess=x;if(x.locked)return showGate();route();resumeJobs()});
 </script>
 </body>
 </html>

@@ -34,7 +34,7 @@ func overlap(a, b map[string]bool) float64 {
 }
 
 // similarDocs lists documents that look like copies of this one (at most three).
-func similarDocs(q Q, id int64) []map[string]any {
+func similarDocs(q Q, id, uid int64) []map[string]any {
 	out := []map[string]any{}
 	const cols = "id,title,doc_type,doc_date,amount,reference,correspondent_id,content"
 	me := queryMaps(q, "select "+cols+" from documents where id=?", id)
@@ -42,7 +42,7 @@ func similarDocs(q Q, id int64) []map[string]any {
 		return out
 	}
 	m := me[0]
-	rows := queryMaps(q, "select "+cols+` from documents where id!=? and (doc_date=? or amount=? or reference=? or correspondent_id=?)
+	rows := queryMaps(q, "select "+cols+` from documents where id!=? and `+visibleSQL("documents", uid)+` and (doc_date=? or amount=? or reference=? or correspondent_id=?)
 		order by id desc limit 200`, id, m["doc_date"], m["amount"], m["reference"], m["correspondent_id"])
 	mine := shingles(str(m["content"]))
 	for _, r := range rows {

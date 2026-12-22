@@ -51,6 +51,7 @@ type jobItem struct {
 type Job struct {
 	ID      string
 	Created time.Time
+	owner   int64 // who uploaded
 
 	mu       sync.Mutex
 	items    []*jobItem
@@ -216,10 +217,10 @@ func (j *Job) process(it *jobItem) {
 // ingest reads and files one path, recording the outcome on the item.
 func (j *Job) ingest(it *jobItem, path, name string) {
 	j.set(it, "reading")
-	res, err := ingestFileStage(path, name, "upload", func(s string) { j.set(it, s) })
+	res, err := ingestFileStage(path, name, "upload", j.owner, func(s string) { j.set(it, s) })
 	similar := ""
 	if err == nil && !res.Duplicate {
-		if l := similarDocs(DB, res.ID); len(l) > 0 {
+		if l := similarDocs(DB, res.ID, j.owner); len(l) > 0 {
 			similar = str(l[0]["title"])
 		}
 	}
@@ -357,7 +358,7 @@ func (j *Job) finishBatches() {
 		label := strings.TrimSuffix(bi.Name, filepath.Ext(bi.Name))
 		err := tx(DB, func(t *sql.Tx) error {
 			name := uniqueCollectionName(t, "Import: "+label+" · "+time.Now().Format("2 Jan 2006"))
-			cid, err := createCollection(t, name, "batch", fmt.Sprintf("From %s, %s", bi.Name, time.Now().Format("2 Jan 2006 15:04")))
+			cid, err := createCollection(t, name, "batch", fmt.Sprintf("From %s, %s", bi.Name, time.Now().Format("2 Jan 2006 15:04")), j.owner)
 			if err != nil {
 				return err
 			}
@@ -367,7 +368,7 @@ func (j *Job) finishBatches() {
 			for _, id := range ids {
 				addToCollection(t, cid, id)
 			}
-			logEvent(t, nil, name, "zip imported", fmt.Sprintf("%d added, %d already stored, %d left out", len(ids), bi.Dup, len(bi.Skipped)))
+			logEventBy(t, j.owner, name, "zip imported", fmt.Sprintf("%d added, %d already stored, %d left out", len(ids), bi.Dup, len(bi.Skipped)))
 			return nil
 		})
 		j.mu.Lock()
@@ -397,7 +398,7 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	jobsMu.Unlock()
 	for _, j := range list {
-		if len(want) > 0 && !want[j.ID] {
+		if j.owner != uidOf(r) || len(want) > 0 && !want[j.ID] {
 			continue
 		}
 		snap := j.snapshot()
@@ -413,7 +414,7 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 	jobsMu.Lock()
 	j := jobs[r.PathValue("id")]
 	jobsMu.Unlock()
-	if j == nil {
+	if j == nil || j.owner != uidOf(r) {
 		httpErr(w, 404, "no such upload (it may have finished a while ago)")
 		return
 	}

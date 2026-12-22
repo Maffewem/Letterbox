@@ -27,7 +27,13 @@ func logEvent(q Q, docID *int64, title, action, detail string) {
 	if docID != nil {
 		id = *docID
 	}
-	_, _ = q.Exec("insert into events(ts,document_id,title,action,detail) values(?,?,?,?,?)", nowStr(), id, title, action, detail)
+	_, _ = q.Exec(`insert into events(ts,document_id,title,action,detail,owner_id)
+		values(?,?,?,?,?,(select owner_id from documents where id=?))`, nowStr(), id, title, action, detail, id)
+}
+
+// logEventBy records something that is not about one document, so only the person who did it sees it.
+func logEventBy(q Q, uid int64, title, action, detail string) {
+	_, _ = q.Exec("insert into events(ts,title,action,detail,owner_id) values(?,?,?,?,?)", nowStr(), title, action, detail, uid)
 }
 
 type IngestError struct{ Msg string }
@@ -69,21 +75,37 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-func docIDBySHA(sha string) (int64, bool) {
+// docIDBySHA finds a stored copy of the file that owner is allowed to see.
+func docIDBySHA(sha string, owner int64) (int64, bool) {
 	var id int64
-	if DB.QueryRow("select id from documents where sha256=?", sha).Scan(&id) == nil {
+	if DB.QueryRow("select d.id from documents d where (d.sha256=? or d.sha256 like ?) and "+visibleSQL("d", owner)+" order by d.id limit 1",
+		sha, sha+"-u%").Scan(&id) == nil {
 		return id, true
 	}
 	return 0, false
 }
 
+// storeKey names this owner's copy. If someone else already holds the same file privately, the new
+// copy gets its own name, so neither person can tell and deleting one leaves the other.
+func storeKey(sha string, owner int64) string {
+	var n int
+	if owner != 0 && DB.QueryRow("select count(*) from documents where sha256=?", sha).Scan(&n) == nil && n > 0 {
+		return fmt.Sprintf("%s-u%d", sha, owner)
+	}
+	return sha
+}
+
 // ingestFile stores, OCRs, classifies and indexes one file.
 func ingestFile(src, originalName, source string) (IngestResult, error) {
-	return ingestFileStage(src, originalName, source, nil)
+	return ingestFileStage(src, originalName, source, 0, nil)
 }
 
 // ingestFileStage is ingestFile that reports where it is ("reading", "filing") so uploads can show progress.
-func ingestFileStage(src, originalName, source string, stage func(string)) (IngestResult, error) {
+// owner 0 means nobody in particular: it goes to the first administrator, if there are accounts.
+func ingestFileStage(src, originalName, source string, owner int64, stage func(string)) (IngestResult, error) {
+	if owner == 0 {
+		owner = defaultOwner(DB)
+	}
 	at := func(s string) {
 		if stage != nil {
 			stage(s)
@@ -121,9 +143,10 @@ func ingestFileStage(src, originalName, source string, stage func(string)) (Inge
 	if err != nil {
 		return IngestResult{}, err
 	}
-	if id, ok := docIDBySHA(sha); ok {
+	if id, ok := docIDBySHA(sha, owner); ok {
 		return IngestResult{id, true}, nil
 	}
+	sha = storeKey(sha, owner)
 	rel := filepath.Join("originals", sha[:2], sha+ext)
 	dest := filepath.Join(dataDir(), rel)
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
@@ -150,10 +173,10 @@ func ingestFileStage(src, originalName, source string, stage func(string)) (Inge
 	}
 	at("filing")
 	a := analyse(ex.Text, originalName, time.Now())
-	res, err := insertDoc(a, ex, sha, originalName, ext, rel, thumb, source)
+	res, err := insertDoc(a, ex, sha, originalName, ext, rel, thumb, source, owner)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") { // same file ingested concurrently
-			if id, ok := docIDBySHA(sha); ok {
+			if id, ok := docIDBySHA(sha, owner); ok {
 				return IngestResult{id, true}, nil
 			}
 			os.Remove(dest)
@@ -167,7 +190,7 @@ func ingestFileStage(src, originalName, source string, stage func(string)) (Inge
 	return res, nil
 }
 
-func insertDoc(a Analysis, ex Extracted, sha, originalName, ext, rel, thumb, source string) (IngestResult, error) {
+func insertDoc(a Analysis, ex Extracted, sha, originalName, ext, rel, thumb, source string, owner int64) (IngestResult, error) {
 	var res IngestResult
 	err := tx(DB, func(t *sql.Tx) error {
 		ev := evaluate(loadRules(t, 0), haystack(a.Title, originalName, ex.Text))
@@ -217,10 +240,10 @@ func insertDoc(a Analysis, ex Extracted, sha, originalName, ext, rel, thumb, sou
 			amount = *a.Amount
 		}
 		r, err := t.Exec(`insert into documents(title,content,sha256,original_name,mime,stored_path,thumb_path,pages,added,
-			doc_date,due_date,tax_year,correspondent_id,doc_type,amount,reference,ocr_method,uk_meta,source,deep)
-			values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			doc_date,due_date,tax_year,correspondent_id,doc_type,amount,reference,ocr_method,uk_meta,source,deep,owner_id)
+			values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,nullif(?,0))`,
 			a.Title, ex.Text, sha, originalName, mimeFor(ext), rel, thumbV, ex.Pages, nowStr(), docDate, due, ty,
-			corr, a.DocType, amount, ref, ex.Method, string(meta), source, b2i(ex.Partial))
+			corr, a.DocType, amount, ref, ex.Method, string(meta), source, b2i(ex.Partial), owner)
 		if err != nil {
 			return err
 		}
@@ -571,7 +594,7 @@ func makeBackup() (BackupInfo, error) {
 	if copied != nil {
 		detail += fmt.Sprintf("; copied to %v", copied)
 	}
-	logEvent(DB, nil, name, "backup", detail)
+	logEventBy(DB, defaultOwner(DB), name, "backup", detail)
 	return BackupInfo{name, st.Size(), started, copied}, nil
 }
 

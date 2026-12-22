@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/subtle"
 	"database/sql"
 	"encoding/csv"
 	"encoding/json"
@@ -107,7 +106,7 @@ func shredOf(m map[string]any, backup string) Shred {
 }
 
 // docDict is the full JSON view of a document.
-func docDict(q Q, id int64, full bool) (map[string]any, bool) {
+func docDict(q Q, id, uid int64, full bool) (map[string]any, bool) {
 	rows := queryMaps(q, "select * from documents where id=?", id)
 	if len(rows) == 0 {
 		return nil, false
@@ -141,31 +140,23 @@ func docDict(q Q, id int64, full bool) (map[string]any, bool) {
 	d["shred"] = shredOf(d, lastBackup(q))
 	if full {
 		d["content"] = row["content"]
-		d["similar"] = similarDocs(q, id)
+		d["similar"] = similarDocs(q, id, uid)
+		if uid != 0 {
+			owner, _, _ := loadUser(q, "id=?", row["owner_id"])
+			d["owner_name"], d["mine"] = owner.Name, owner.ID == uid
+		}
 	}
 	return d, true
 }
 
 // ---------------------------------------------------------------- server
-type Server struct{ mux *http.ServeMux }
-
-func (s *Server) auth(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		pw := password()
-		if pw != "" && r.URL.Path != "/healthz" {
-			_, given, ok := r.BasicAuth()
-			if !ok || subtle.ConstantTimeCompare([]byte(given), []byte(pw)) != 1 {
-				w.Header().Set("WWW-Authenticate", `Basic realm="Letterbox"`)
-				httpErr(w, 401, "Login required")
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
+type Server struct {
+	mux   *http.ServeMux
+	limit *limiter
 }
 
 func newServer(index []byte) http.Handler {
-	s := &Server{mux: http.NewServeMux()}
+	s := &Server{mux: http.NewServeMux(), limit: newLimiter()}
 	m := s.mux
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := DB.Exec("select 1"); err != nil {
@@ -178,18 +169,19 @@ func newServer(index []byte) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(index)
 	})
+	s.authRoutes(m)
 	m.HandleFunc("POST /api/documents", s.upload)
 	m.HandleFunc("GET /api/jobs", s.listJobs)
 	m.HandleFunc("GET /api/jobs/{id}", s.getJob)
 	m.HandleFunc("GET /api/documents", s.listDocs)
 	m.HandleFunc("POST /api/documents/bulk", s.bulk)
-	m.HandleFunc("GET /api/documents/{id}", s.getDoc)
-	m.HandleFunc("PATCH /api/documents/{id}", s.patchDoc)
-	m.HandleFunc("DELETE /api/documents/{id}", s.deleteDoc)
-	m.HandleFunc("POST /api/documents/{id}/reanalyse", s.reanalyse)
-	m.HandleFunc("GET /api/documents/{id}/file", s.getFile)
-	m.HandleFunc("GET /api/documents/{id}/thumb", s.getThumb)
-	m.HandleFunc("GET /api/documents/{id}/suggest-rule", s.suggestRule)
+	m.HandleFunc("GET /api/documents/{id}", s.doc(s.getDoc))
+	m.HandleFunc("PATCH /api/documents/{id}", s.doc(s.patchDoc))
+	m.HandleFunc("DELETE /api/documents/{id}", s.doc(s.deleteDoc))
+	m.HandleFunc("POST /api/documents/{id}/reanalyse", s.doc(s.reanalyse))
+	m.HandleFunc("GET /api/documents/{id}/file", s.doc(s.getFile))
+	m.HandleFunc("GET /api/documents/{id}/thumb", s.doc(s.getThumb))
+	m.HandleFunc("GET /api/documents/{id}/suggest-rule", s.doc(s.suggestRule))
 	m.HandleFunc("GET /api/collections", s.listCollections)
 	m.HandleFunc("POST /api/collections", s.createCollectionAPI)
 	m.HandleFunc("GET /api/collections/{id}", s.getCollection)
@@ -201,10 +193,10 @@ func newServer(index []byte) http.Handler {
 	m.HandleFunc("GET /api/reminders", s.reminders)
 	m.HandleFunc("GET /api/shred", s.shredList)
 	m.HandleFunc("GET /api/events", s.events)
-	m.HandleFunc("POST /api/mirror/sync", s.mirrorSync)
-	m.HandleFunc("POST /api/backup", s.backup)
-	m.HandleFunc("GET /api/backups", s.backups)
-	m.HandleFunc("GET /api/backups/{name}", s.getBackup)
+	m.HandleFunc("POST /api/mirror/sync", s.admin(s.mirrorSync))
+	m.HandleFunc("POST /api/backup", s.admin(s.backup))
+	m.HandleFunc("GET /api/backups", s.admin(s.backups))
+	m.HandleFunc("GET /api/backups/{name}", s.admin(s.getBackup))
 	m.HandleFunc("GET /api/export.csv", s.exportCSV)
 	m.HandleFunc("GET /api/rules", s.listRules)
 	m.HandleFunc("POST /api/rules", s.createRule)
@@ -241,12 +233,12 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err.Error())
 		return
 	}
-	j := &Job{ID: newJobID(), Created: time.Now(), dir: dir}
+	j := &Job{ID: newJobID(), Created: time.Now(), owner: uidOf(r), dir: dir}
 	if v := strings.TrimSpace(r.FormValue("collection")); v != "" { // dropped onto a collection
 		cid, err := strconv.ParseInt(v, 10, 64)
 		var cn string
-		if rows := queryMaps(DB, "select name from collections where id=?", cid); err == nil && len(rows) > 0 {
-			cn = str(rows[0]["name"])
+		if c, ok := findCollection(uidOf(r), cid); err == nil && ok {
+			cn = str(c["name"])
 		}
 		if cn == "" {
 			os.RemoveAll(dir)
@@ -331,6 +323,8 @@ type filter struct {
 	revisit                           string
 	collection                        int64
 	searching                         bool
+	uid                               int64 // only what this person may see
+	person                            string
 }
 
 func (f filter) where() ([]string, []any) {
@@ -342,6 +336,12 @@ func (f filter) where() ([]string, []any) {
 	}
 	if f.corr != "" {
 		add("c.name=? collate nocase", f.corr)
+	}
+	if f.uid != 0 {
+		cl = append(cl, visibleSQL("d", f.uid))
+	}
+	if f.person != "" {
+		add("d.person=? collate nocase", f.person)
 	}
 	if f.taxYear != "" {
 		add("d.tax_year=?", f.taxYear)
@@ -380,7 +380,7 @@ func (f filter) where() ([]string, []any) {
 
 func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 	qp := r.URL.Query()
-	f := filter{typ: qp.Get("type"), corr: qp.Get("correspondent"), tag: qp.Get("tag"), taxYear: qp.Get("tax_year"), physical: qp.Get("physical"), archived: truthy(qp.Get("archived")), revisit: qp.Get("revisit"), searching: strings.TrimSpace(qp.Get("q")) != ""}
+	f := filter{uid: uidOf(r), person: qp.Get("person"), typ: qp.Get("type"), corr: qp.Get("correspondent"), tag: qp.Get("tag"), taxYear: qp.Get("tax_year"), physical: qp.Get("physical"), archived: truthy(qp.Get("archived")), revisit: qp.Get("revisit"), searching: strings.TrimSpace(qp.Get("q")) != ""}
 	if c, err := strconv.ParseInt(qp.Get("collection"), 10, 64); err == nil {
 		f.collection = c
 	}
@@ -456,7 +456,7 @@ func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 			tags = []string{}
 		}
 		d := map[string]any{}
-		for _, k := range []string{"id", "title", "doc_date", "doc_type", "tax_year", "amount", "due_date", "added", "reviewed", "physical", "verified_at", "pages", "mirror_path", "review_on", "archived", "deep"} {
+		for _, k := range []string{"id", "title", "doc_date", "doc_type", "tax_year", "amount", "due_date", "added", "reviewed", "physical", "verified_at", "pages", "mirror_path", "review_on", "archived", "deep", "shared", "person"} {
 			d[k] = r[k]
 		}
 		d["correspondent"], d["tags"], d["has_thumb"] = r["corr"], tags, str(r["thumb_path"]) != ""
@@ -474,7 +474,7 @@ func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- single document
 func (s *Server) getDoc(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
-	d, found := docDict(DB, id, true)
+	d, found := docDict(DB, id, uidOf(r), true)
 	if !ok || !found {
 		httpErr(w, 404, "Document not found")
 		return
@@ -518,6 +518,11 @@ func (s *Server) patchDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	force, _ := data["force"].(bool)
 	has := func(k string) bool { _, ok := data[k]; return ok }
+	uid := uidOf(r)
+	if has("shared") && (uid == 0 || ownerOf(DB, id) != uid) {
+		httpErr(w, 403, "Only the person who added this can share it or make it private")
+		return
+	}
 
 	var errCode int
 	var errDetail any
@@ -539,6 +544,18 @@ func (s *Server) patchDoc(w http.ResponseWriter, r *http.Request) {
 		}
 		if has("amount") {
 			set("amount", emptyToNil(data["amount"]))
+		}
+		if has("shared") {
+			b, _ := data["shared"].(bool)
+			set("shared", b2i(b))
+			act := "made private"
+			if b {
+				act = "shared with household"
+			}
+			logEvent(t, &id, str(row["title"]), act, "")
+		}
+		if has("person") {
+			set("person", emptyToNil(strings.TrimSpace(str(data["person"]))))
 		}
 		if has("notes") {
 			set("notes", str(data["notes"]))
@@ -601,7 +618,7 @@ func (s *Server) patchDoc(w http.ResponseWriter, r *http.Request) {
 				return fail(422, "physical must be unknown, in_hand, keeping or shredded")
 			}
 			if nv == "shredded" {
-				d, _ := docDict(t, id, false)
+				d, _ := docDict(t, id, uid, false)
 				if has("verified") { // same request verifying then shredding
 					if verifiedNow {
 						d["verified_at"] = nowStr()
@@ -660,7 +677,7 @@ func (s *Server) patchDoc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mirrorSafely(id) // keep cloud file names in step with edits
-	d, _ := docDict(DB, id, true)
+	d, _ := docDict(DB, id, uidOf(r), true)
 	writeJSON(w, 200, d)
 }
 
@@ -675,7 +692,7 @@ func (s *Server) reanalyse(w http.ResponseWriter, r *http.Request) {
 		if err := reanalyseDoc(t, id); err != nil {
 			return err
 		}
-		out, _ = docDict(t, id, true)
+		out, _ = docDict(t, id, uidOf(r), true)
 		return nil
 	})
 	if err == errNotFound {
@@ -694,6 +711,10 @@ func (s *Server) deleteDoc(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "Document not found")
 		return
 	}
+	if uid := uidOf(r); uid != 0 && ownerOf(DB, id) != uid {
+		httpErr(w, 403, "Only the person who added this can delete it")
+		return
+	}
 	var stored, thumb []string
 	err := tx(DB, func(t *sql.Tx) error {
 		rows := queryMaps(t, "select title,stored_path,thumb_path from documents where id=?", id)
@@ -705,6 +726,8 @@ func (s *Server) deleteDoc(w http.ResponseWriter, r *http.Request) {
 		if _, err := t.Exec("delete from documents where id=?", id); err != nil {
 			return err
 		}
+		// ids are reused, so detach the history or a later document would inherit it
+		_, _ = t.Exec("update events set document_id=null where document_id=?", id)
 		stored, thumb = []string{str(rows[0]["stored_path"])}, []string{str(rows[0]["thumb_path"])}
 		return nil
 	})
@@ -769,13 +792,14 @@ func (s *Server) getThumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "max-age=86400")
 	http.ServeFile(w, r, p)
 }
 
 // ---------------------------------------------------------------- overview
 func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 	q := Q(DB)
+	uid := uidOf(r)
+	docs := docsFor(uid)
 	last := cloudLastOK()
 	waitArg := last
 	if waitArg == "" {
@@ -800,7 +824,7 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 		lastOK = last
 	}
 	var merr any
-	if e := getSetting(q, "mirror_error"); e != "" {
+	if e := getSetting(q, "mirror_error"); e != "" && (userOf(r) == nil || userOf(r).Admin) { // can name a file
 		merr = e
 	}
 	var lb any
@@ -808,28 +832,29 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 		lb = b
 	}
 	writeJSON(w, 200, map[string]any{
-		"types":            queryMaps(q, "select doc_type name, count(*) n from documents group by doc_type order by n desc"),
-		"correspondents":   queryMaps(q, "select c.name, count(*) n from documents d join correspondents c on c.id=d.correspondent_id group by c.id order by n desc, c.name"),
-		"tags":             queryMaps(q, "select t.name, count(*) n from tags t join document_tags x on x.tag_id=t.id group by t.id order by n desc, t.name"),
-		"tax_years":        queryMaps(q, "select tax_year name, count(*) n from documents where tax_year is not null group by tax_year order by tax_year desc"),
+		"types":            queryMaps(q, "select doc_type name, count(*) n from "+docs+" group by doc_type order by n desc"),
+		"correspondents":   queryMaps(q, "select c.name, count(*) n from "+docs+" d join correspondents c on c.id=d.correspondent_id group by c.id order by n desc, c.name"),
+		"tags":             queryMaps(q, "select t.name, count(*) n from tags t join document_tags x on x.tag_id=t.id join "+docs+" d on d.id=x.document_id group by t.id order by n desc, t.name"),
+		"tax_years":        queryMaps(q, "select tax_year name, count(*) n from "+docs+" where tax_year is not null group by tax_year order by tax_year desc"),
 		"all_types":        allTypes,
 		"current_tax_year": taxYearFor(time.Now()),
 		"ocr_available":    ocrAvailable(),
 		"last_backup":      lb,
-		"revisit": map[string]any{"due": n("select count(*) n from documents where archived=0 and review_on is not null and review_on<=?", time.Now().Format("2006-01-02")),
-			"archived": n("select count(*) n from documents where archived=1")},
-		"collections": collectionList(q),
-		"held":        one("select count(*) docs from documents d where " + held("d")),
-		"totals": one(`select count(*) docs, sum(reviewed=0 and archived=0 and not ` + held("documents") + `) inbox, sum(physical='shredded') shredded,
-			sum(physical in ('unknown','in_hand')) paper_left from documents`),
+		"revisit": map[string]any{"due": n("select count(*) n from "+docs+" where archived=0 and review_on is not null and review_on<=?", time.Now().Format("2006-01-02")),
+			"archived": n("select count(*) n from " + docs + " where archived=1")},
+		"collections": collectionList(q, uid),
+		"people":      peopleList(q, uid),
+		"held":        one("select count(*) docs from " + docs + " d where " + held("d")),
+		"totals": one(`select count(*) docs, sum(reviewed=0 and archived=0 and not ` + held("d") + `) inbox, sum(physical='shredded') shredded,
+			sum(physical in ('unknown','in_hand')) paper_left from ` + docs + ` d`),
 		"cloud": map[string]any{"enabled": cloudStatusFile() != "", "last_ok": lastOK,
-			"waiting": n("select count(*) n from documents where mirror_path is null or added > ?", waitArg)},
+			"waiting": n("select count(*) n from "+docs+" where mirror_path is null or added > ?", waitArg)},
 		"mirror": map[string]any{"enabled": mirrorDir() != "",
-			"pending": n("select count(*) n from documents where mirror_path is null"), "error": merr},
+			"pending": n("select count(*) n from " + docs + " where mirror_path is null"), "error": merr},
 		"email_in":     mailStatusSnapshot(),
-		"needs_ocr":    n("select count(*) n from documents where ocr_method='none'"),
+		"needs_ocr":    n("select count(*) n from " + docs + " where ocr_method='none'"),
 		"storage":      storageStatus(),
-		"deep_pending": n("select count(*) n from documents where deep=1"),
+		"deep_pending": n("select count(*) n from " + docs + " where deep=1"),
 	})
 }
 
@@ -846,7 +871,7 @@ func (s *Server) reminders(w http.ResponseWriter, r *http.Request) {
 	}
 	args := append(append([]any{lo, hi}, idTs...), lo, idHi)
 	rows := queryMaps(DB, `select d.id,d.title,d.due_date,d.doc_type,d.amount,c.name correspondent
-		from documents d left join correspondents c on c.id=d.correspondent_id
+		from `+docsFor(uidOf(r))+` d left join correspondents c on c.id=d.correspondent_id
 		where d.archived=0 and (d.due_date between ? and ? or (d.doc_type in (`+ph[1:]+`) and d.due_date between ? and ?))
 		order by d.due_date`, args...)
 	t0 := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
@@ -863,7 +888,7 @@ func (s *Server) shredList(w http.ResponseWriter, r *http.Request) {
 	verdict := r.URL.Query().Get("verdict")
 	lb := lastBackup(DB)
 	out := []map[string]any{}
-	for _, d := range queryMaps(DB, `select id,title,doc_type,doc_date,tax_year,added,physical,verified_at,mirror_path from documents
+	for _, d := range queryMaps(DB, `select id,title,doc_type,doc_date,tax_year,added,physical,verified_at,mirror_path from `+docsFor(uidOf(r))+` d
 		where physical!='shredded' order by coalesce(doc_date,added) desc limit 2000`) {
 		sh := shredOf(d, lb)
 		if verdict != "" && sh.Verdict != verdict {
@@ -883,7 +908,12 @@ func (s *Server) shredList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, queryMaps(DB, "select * from events order by id desc limit ?", qInt(r, "limit", 100)))
+	where := ""
+	if uid := uidOf(r); uid != 0 { // a document you can see, or your own history of ones since deleted
+		where = fmt.Sprintf(`where exists(select 1 from documents d where d.id=events.document_id and %s)
+			or (events.document_id is null and events.owner_id=%d)`, visibleSQL("d", uid), uid)
+	}
+	writeJSON(w, 200, queryMaps(DB, "select id,ts,document_id,title,action,detail from events "+where+" order by id desc limit ?", qInt(r, "limit", 100)))
 }
 
 func (s *Server) mirrorSync(w http.ResponseWriter, r *http.Request) {
@@ -935,7 +965,7 @@ func csvSafe(v string) string { // stop spreadsheet formula injection from scann
 
 func (s *Server) exportCSV(w http.ResponseWriter, r *http.Request) {
 	qp := r.URL.Query()
-	f := filter{typ: qp.Get("type"), taxYear: qp.Get("tax_year")}
+	f := filter{uid: uidOf(r), person: qp.Get("person"), typ: qp.Get("type"), taxYear: qp.Get("tax_year")}
 	cl, args := f.where()
 	where := ""
 	if len(cl) > 0 {
@@ -1077,13 +1107,13 @@ func (s *Server) applyRules(w http.ResponseWriter, r *http.Request) {
 	}
 	var res ApplyResult
 	_ = tx(DB, func(t *sql.Tx) error {
-		res = applyExisting(t, ruleID, dry, truthy(qp.Get("overwrite")), 0)
+		res = applyRulesFor(t, uidOf(r), ruleID, dry, truthy(qp.Get("overwrite")), 0)
 		if !dry {
 			label := "all"
 			if ruleID != 0 {
 				label = strconv.FormatInt(ruleID, 10)
 			}
-			logEvent(t, nil, "rule "+label, "rules applied", fmt.Sprintf("%d documents changed", res.Changed))
+			logEventBy(t, uidOf(r), "rule "+label, "rules applied", fmt.Sprintf("%d documents changed", res.Changed))
 		}
 		return nil
 	})
@@ -1100,6 +1130,8 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		Shredded   bool     `json:"shredded"`
 		AddToColl  int64    `json:"add_collection"`
 		RemoveColl int64    `json:"remove_collection"`
+		Shared     *bool    `json:"shared"`
+		Person     *string  `json:"person"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		httpErr(w, 422, "bad JSON")
@@ -1113,18 +1145,29 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 			ids = append(ids, i)
 		}
 	}
+	uid := uidOf(r)
+	if b.AddToColl != 0 && uid != 0 {
+		ok := false
+		for _, c := range collectionList(DB, uid) {
+			ok = ok || c["id"] == b.AddToColl
+		}
+		if !ok {
+			httpErr(w, 404, "Collection not found")
+			return
+		}
+	}
 	done := 0
 	skipped := []map[string]any{}
 	err := tx(DB, func(t *sql.Tx) error {
 		lb := lastBackup(t)
 		for _, i := range ids {
-			rows := queryMaps(t, "select title from documents where id=?", i)
+			rows := queryMaps(t, "select title from documents d where id=? and "+visibleSQL("d", uid), i)
 			if len(rows) == 0 {
 				continue
 			}
 			title := str(rows[0]["title"])
 			if b.Shredded {
-				d, _ := docDict(t, i, false)
+				d, _ := docDict(t, i, uid, false)
 				a := shredOf(d, lb)
 				if a.Verdict != "ready" {
 					why := a.Verdict
@@ -1143,6 +1186,16 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 					v = 1
 				}
 				_, _ = t.Exec("update documents set reviewed=? where id=?", v, i)
+			}
+			if b.Shared != nil && uid != 0 {
+				if ownerOf(t, i) != uid {
+					skipped = append(skipped, map[string]any{"id": i, "title": title, "why": "only the person who added it can share it"})
+					continue
+				}
+				_, _ = t.Exec("update documents set shared=? where id=?", b2i(*b.Shared), i)
+			}
+			if b.Person != nil {
+				_, _ = t.Exec("update documents set person=nullif(?,'') where id=?", strings.TrimSpace(*b.Person), i)
 			}
 			if b.AddToColl != 0 {
 				addToCollection(t, b.AddToColl, i)
@@ -1169,7 +1222,9 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(b.AddTags) > 0 || len(b.RemoveTags) > 0 {
 		for _, i := range ids {
-			mirrorSafely(i)
+			if canSee(DB, uid, i) {
+				mirrorSafely(i)
+			}
 		}
 	}
 	writeJSON(w, 200, map[string]any{"done": done, "skipped": skipped})
@@ -1194,6 +1249,13 @@ func (s *Server) suggest(w http.ResponseWriter, r *http.Request) {
 		}
 		return out
 	}
+	uid := uidOf(r)
+	senderQ := `select name from correspondents c where name like ? escape '\' `
+	tagQ := `select name from tags t where name like ? escape '\' `
+	if uid != 0 { // only names that appear on documents you can see
+		senderQ += "and exists(select 1 from " + docsFor(uid) + " d where d.correspondent_id=c.id) "
+		tagQ += "and exists(select 1 from document_tags x join " + docsFor(uid) + " d on d.id=x.document_id where x.tag_id=t.id) "
+	}
 	types := []string{}
 	for _, t := range allTypes {
 		if strings.Contains(strings.ToLower(t), strings.ToLower(q)) && len(types) < 3 {
@@ -1201,10 +1263,10 @@ func (s *Server) suggest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, map[string]any{
-		"senders": names(`select name from correspondents where name like ? escape '\' order by name limit 4`),
-		"tags":    names(`select name from tags where name like ? escape '\' order by name limit 4`),
+		"senders": names(senderQ + "order by name limit 4"),
+		"tags":    names(tagQ + "order by name limit 4"),
 		"types":   types,
-		"docs":    queryMaps(DB, `select id,title from documents where title like ? escape '\' order by added desc limit 4`, like),
+		"docs":    queryMaps(DB, `select id,title from `+docsFor(uid)+` where title like ? escape '\' order by added desc limit 4`, like),
 	})
 }
 
@@ -1215,7 +1277,7 @@ func (s *Server) suggestRule(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "Document not found")
 		return
 	}
-	d, _ := docDict(DB, id, false)
+	d, _ := docDict(DB, id, uidOf(r), false)
 	name := strings.TrimSpace(str(d["correspondent"]))
 	if len([]rune(name)) < 3 {
 		writeJSON(w, 200, nil)
@@ -1236,7 +1298,7 @@ func (s *Server) suggestRule(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	others := 0
-	for _, o := range queryMaps(DB, "select title,original_name,substr(content,1,60000) content from documents where id!=?", id) {
+	for _, o := range queryMaps(DB, "select title,original_name,substr(content,1,60000) content from "+docsFor(uidOf(r))+" where id!=?", id) {
 		if pat.MatchString(haystack(str(o["title"]), str(o["original_name"]), str(o["content"]))) {
 			others++
 		}
@@ -1294,4 +1356,19 @@ func reanalyseDoc(t Q, id int64) error {
 	}
 	applyExisting(t, 0, false, true, id)
 	return reindex(t, id)
+}
+
+// peopleList is the "whose is it" labels in use, plus the names of everyone with an account.
+func peopleList(q Q, uid int64) []map[string]any {
+	out := queryMaps(q, "select person name, count(*) n from "+docsFor(uid)+" where coalesce(person,'')!='' group by person collate nocase order by person")
+	for _, u := range queryMaps(q, "select name from users where disabled=0 order by id") {
+		found := false
+		for _, p := range out {
+			found = found || strings.EqualFold(str(p["name"]), str(u["name"]))
+		}
+		if !found {
+			out = append(out, map[string]any{"name": u["name"], "n": 0})
+		}
+	}
+	return out
 }

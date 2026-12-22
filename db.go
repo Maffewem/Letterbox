@@ -28,7 +28,16 @@ create table if not exists documents(
   physical text not null default 'unknown',
   physical_at text, verified_at text, mirror_path text,
   review_on text, archived integer not null default 0,
-  deep integer not null default 0, edited integer not null default 0);
+  deep integer not null default 0, edited integer not null default 0,
+  owner_id integer, shared integer not null default 0, person text);
+create table if not exists users(
+  id integer primary key, username text not null unique collate nocase, name text not null,
+  pass_hash text not null, admin integer not null default 0, disabled integer not null default 0,
+  totp_secret text, totp_pending text, totp_last integer not null default 0, created text not null);
+create table if not exists sessions(
+  token_hash text primary key, user_id integer not null,
+  seen integer not null, expires integer not null);
+create table if not exists signins(id integer primary key, ts text not null, username text, ip text, what text);
 create table if not exists document_tags(
   document_id integer references documents(id) on delete cascade,
   tag_id integer references tags(id) on delete cascade,
@@ -36,7 +45,7 @@ create table if not exists document_tags(
 create table if not exists collections(
   id integer primary key, name text not null unique collate nocase,
   kind text not null default 'collection', note text default '',
-  created text not null, sorted_at text);
+  created text not null, sorted_at text, owner_id integer);
 create table if not exists collection_documents(
   collection_id integer references collections(id) on delete cascade,
   document_id integer references documents(id) on delete cascade,
@@ -47,7 +56,7 @@ create table if not exists rules(
   doc_type text default '', enabled integer not null default 1, collection text default '');
 create table if not exists settings(key text primary key, value text);
 create table if not exists events(
-  id integer primary key, ts text not null, document_id integer, title text, action text, detail text);
+  id integer primary key, ts text not null, document_id integer, title text, action text, detail text, owner_id integer);
 create index if not exists ix_docs_date on documents(doc_date);
 create index if not exists ix_docs_due on documents(due_date);
 create index if not exists ix_docs_ty on documents(tax_year);
@@ -111,6 +120,18 @@ func openDB() (*sql.DB, error) {
 			return nil, err
 		} else if !has {
 			if _, err := db.Exec("alter table documents add column " + c + " integer not null default 0"); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, c := range [][3]string{ // upgrade: accounts and "whose is this"
+		{"documents", "owner_id", "integer"}, {"documents", "shared", "integer not null default 0"}, {"documents", "person", "text"},
+		{"collections", "owner_id", "integer"}, {"events", "owner_id", "integer"},
+	} {
+		if has, err := tableHasColumn(db, c[0], c[1]); err != nil {
+			return nil, err
+		} else if !has {
+			if _, err := db.Exec("alter table " + c[0] + " add column " + c[1] + " " + c[2]); err != nil {
 				return nil, err
 			}
 		}

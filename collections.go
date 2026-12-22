@@ -34,8 +34,8 @@ func uniqueCollectionName(q Q, base string) string {
 	}
 }
 
-func createCollection(q Q, name, kind, note string) (int64, error) {
-	r, err := q.Exec("insert into collections(name,kind,note,created) values(?,?,?,?)", name, kind, note, nowStr())
+func createCollection(q Q, name, kind, note string, owner int64) (int64, error) {
+	r, err := q.Exec("insert into collections(name,kind,note,created,owner_id) values(?,?,?,?,nullif(?,0))", name, kind, note, nowStr(), owner)
 	if err != nil {
 		return 0, err
 	}
@@ -55,14 +55,19 @@ func collectionsOf(q Q, docID int64) []map[string]any {
 	return out
 }
 
-func collectionList(q Q) []map[string]any {
+// collectionList shows uid the collections they made, plus any holding a document they can see.
+func collectionList(q Q, uid int64) []map[string]any {
 	today := time.Now().Format("2006-01-02")
+	having := ""
+	if uid != 0 {
+		having = fmt.Sprintf("having c.owner_id=%d or count(d.id)>0", uid)
+	}
 	rows := queryMaps(q, `select c.id, c.name, c.kind, c.note, c.created, c.sorted_at,
 		count(d.id) n, coalesce(sum(d.reviewed=0),0) unreviewed, coalesce(sum(d.physical!='shredded'),0) paper,
 		min(case when d.due_date>=? then d.due_date end) next_due, max(d.added) last_added
 		from collections c left join collection_documents x on x.collection_id=c.id
-		left join documents d on d.id=x.document_id and d.archived=0
-		group by c.id order by c.kind='batch' desc, coalesce(max(d.added), c.created) desc`, today)
+		left join `+docsFor(uid)+` d on d.id=x.document_id and d.archived=0
+		group by c.id `+having+` order by c.kind='batch' desc, coalesce(max(d.added), c.created) desc`, today)
 	for _, r := range rows {
 		r["held"] = str(r["kind"]) == "batch" && r["sorted_at"] == nil
 	}
@@ -70,7 +75,7 @@ func collectionList(q Q) []map[string]any {
 }
 
 func (s *Server) listCollections(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, collectionList(DB))
+	writeJSON(w, 200, collectionList(DB, uidOf(r)))
 }
 
 func (s *Server) createCollectionAPI(w http.ResponseWriter, r *http.Request) {
@@ -84,13 +89,22 @@ func (s *Server) createCollectionAPI(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, "A collection called “"+name+"” already exists")
 		return
 	}
-	id, err := createCollection(DB, name, "collection", strings.TrimSpace(in.Note))
+	id, err := createCollection(DB, name, "collection", strings.TrimSpace(in.Note), uidOf(r))
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}
-	logEvent(DB, nil, name, "collection created", "")
+	logEventBy(DB, uidOf(r), name, "collection created", "")
 	writeJSON(w, 200, map[string]any{"id": id, "name": name})
+}
+
+func findCollection(uid, id int64) (map[string]any, bool) {
+	for _, c := range collectionList(DB, uid) {
+		if c["id"] == id {
+			return c, true
+		}
+	}
+	return nil, false
 }
 
 func collectionByID(r *http.Request) (map[string]any, bool) {
@@ -98,11 +112,7 @@ func collectionByID(r *http.Request) (map[string]any, bool) {
 	if !ok {
 		return nil, false
 	}
-	rows := queryMaps(DB, "select * from collections where id=?", id)
-	if len(rows) == 0 {
-		return nil, false
-	}
-	return rows[0], true
+	return findCollection(uidOf(r), id)
 }
 
 func (s *Server) getCollection(w http.ResponseWriter, r *http.Request) {
@@ -111,12 +121,7 @@ func (s *Server) getCollection(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "Collection not found")
 		return
 	}
-	for _, x := range collectionList(DB) {
-		if x["id"] == c["id"] {
-			writeJSON(w, 200, x)
-			return
-		}
-	}
+	writeJSON(w, 200, c)
 }
 
 func (s *Server) patchCollection(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +158,7 @@ func (s *Server) patchCollection(w http.ResponseWriter, r *http.Request) {
 	if in.Sorted != nil && str(c["kind"]) == "batch" {
 		if *in.Sorted {
 			_, _ = DB.Exec("update collections set sorted_at=? where id=?", nowStr(), id)
-			logEvent(DB, nil, str(c["name"]), "batch sorted", "released to the library")
+			logEventBy(DB, uidOf(r), str(c["name"]), "batch sorted", "released to the library")
 		} else {
 			_, _ = DB.Exec("update collections set sorted_at=null where id=?", id)
 		}
@@ -169,7 +174,7 @@ func (s *Server) deleteCollection(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only the grouping goes. Documents in a held batch are released to the library first, never lost.
 	_, _ = DB.Exec("delete from collections where id=?", c["id"])
-	logEvent(DB, nil, str(c["name"]), "collection removed", "documents kept")
+	logEventBy(DB, uidOf(r), str(c["name"]), "collection removed", "documents kept")
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -189,7 +194,7 @@ func (s *Server) collectionDocs(w http.ResponseWriter, r *http.Request) {
 	}
 	n := 0
 	for _, i := range in.IDs {
-		if len(queryMaps(DB, "select 1 from documents where id=?", i)) == 0 {
+		if !canSee(DB, uidOf(r), i) {
 			continue
 		}
 		if in.Remove {
@@ -210,7 +215,7 @@ func (s *Server) collectionZip(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "Collection not found")
 		return
 	}
-	rows := queryMaps(DB, `select d.id, d.title, d.doc_date, d.original_name, d.stored_path from documents d
+	rows := queryMaps(DB, `select d.id, d.title, d.doc_date, d.original_name, d.stored_path from `+docsFor(uidOf(r))+` d
 		join collection_documents x on x.document_id=d.id where x.collection_id=? order by coalesce(d.doc_date,d.added)`, c["id"])
 	name := strings.Trim(badNameChars.ReplaceAllString(str(c["name"]), "-"), " .-")
 	if name == "" {

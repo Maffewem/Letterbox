@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -19,6 +20,14 @@ func main() {
 	var err error
 	if DB, err = openDB(); err != nil {
 		log.Fatalf("database: %v", err)
+	}
+	if len(os.Args) == 3 && os.Args[1] == "reset-password" {
+		pw, err := resetPassword(os.Args[2])
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("New temporary password for", os.Args[2]+":", pw)
+		return
 	}
 	for _, d := range []string{"originals", "thumbs", "consume", "backups", "tmp"} {
 		sub(d)

@@ -137,15 +137,20 @@ type ApplyResult struct {
 // applyExisting runs rules over stored documents. Tags are always added; sender/type are only set when
 // the document has none (or "Other"), unless overwrite is true.
 func applyExisting(q Q, ruleID int64, dryRun, overwrite bool, docID int64) ApplyResult {
+	return applyRulesFor(q, 0, ruleID, dryRun, overwrite, docID)
+}
+
+// applyRulesFor limits a run to the documents uid can see (0: all of them).
+func applyRulesFor(q Q, uid, ruleID int64, dryRun, overwrite bool, docID int64) ApplyResult {
 	res := ApplyResult{Examples: []string{}}
 	rs := loadRules(q, ruleID)
 	if len(rs) == 0 {
 		return res
 	}
-	sqlq := "select id,title,coalesce(original_name,''),substr(content,1,?),coalesce(doc_type,'Other'),correspondent_id from documents"
+	sqlq := "select id,title,coalesce(original_name,''),substr(content,1,?),coalesce(doc_type,'Other'),correspondent_id from documents where " + visibleSQL("documents", uid)
 	args := []any{maxHay}
 	if docID != 0 {
-		sqlq += " where id=?"
+		sqlq += " and id=?"
 		args = append(args, docID)
 	}
 	type row struct {
@@ -241,10 +246,16 @@ func fileInCollection(q Q, docID int64, name string) {
 	var cid int64
 	if rows := queryMaps(q, "select id from collections where name=? collate nocase", name); len(rows) > 0 {
 		cid, _ = rows[0]["id"].(int64)
-	} else if id, err := createCollection(q, name, "collection", "Filled by a rule"); err == nil {
+	} else if id, err := createCollection(q, name, "collection", "Filled by a rule", ownerOf(q, docID)); err == nil {
 		cid = id
 	}
 	if cid != 0 {
 		addToCollection(q, cid, docID)
 	}
+}
+
+func ownerOf(q Q, docID int64) int64 {
+	var id int64
+	_ = q.QueryRow("select coalesce(owner_id,0) from documents where id=?", docID).Scan(&id)
+	return id
 }

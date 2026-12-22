@@ -125,6 +125,20 @@ appear under the Amount box in the document view, one tap to use.
 * **Due and expiry dates** (MOT, insurance renewal, payment due, ID expiry) feed a "Coming up" list.
 * **Accountant CSV** per tax year.
 
+## iPhone photos and duplicates
+
+HEIC/HEIF photos are accepted and stored as JPEG (using `libheif-tools` in the container, `sips` on a Mac).
+If a new document looks like one you already have (same wording, or the same sender, date, amount and type), the upload
+box and the document view say it may be a copy. Nothing is removed for you.
+
+## A separate library for each person
+
+Until Letterbox has per-person logins, you can run one copy per person. Give each its own volume, port and password:
+
+```bash
+docker run -d --name letterbox-sam -p 8001:8000 -e UKDOCS_PASSWORD='choose-a-password' -v letterbox-sam:/data letterbox
+```
+
 ## Collections and zip import
 
 <p align="center"><img src="docs/collections.png" alt="Collections page with an import batch waiting to be sorted" width="700"></p>

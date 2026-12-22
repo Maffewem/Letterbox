@@ -141,6 +141,7 @@ func docDict(q Q, id int64, full bool) (map[string]any, bool) {
 	d["shred"] = shredOf(d, lastBackup(q))
 	if full {
 		d["content"] = row["content"]
+		d["similar"] = similarDocs(q, id)
 	}
 	return d, true
 }
@@ -284,7 +285,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ext := strings.ToLower(filepath.Ext(name))
-		if !imageExt[ext] {
+		if !imageExt[ext] && !heicExt[ext] {
 			allImg = false
 		}
 		singles = append(singles, &jobItem{Name: name, Stage: "queued", paths: []string{p}, enhance: enhance, Zip: ext == ".zip"})

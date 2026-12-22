@@ -41,6 +41,7 @@ type jobItem struct {
 	Total    int        `json:"total,omitempty"`    // zip: files found inside
 	Finished int        `json:"finished,omitempty"` // zip: files already read
 	Batch    *batchInfo `json:"batch,omitempty"`
+	Similar  string     `json:"similar,omitempty"` // title of a document this looks like a copy of
 
 	paths            []string
 	enhance, combine bool
@@ -170,6 +171,21 @@ func (j *Job) process(it *jobItem) {
 	paths, name := it.paths, it.Name
 	if it.enhance || it.combine {
 		j.set(it, "preparing")
+		for i, p := range paths { // iPhone photos first become JPEG, so they can be tidied and combined
+			if heicExt[strings.ToLower(filepath.Ext(p))] {
+				q, err := heicToJPEG(p, j.dir)
+				if err != nil {
+					j.mu.Lock()
+					it.Stage, it.Error = "error", "Could not read this HEIC photo: "+err.Error()
+					j.mu.Unlock()
+					return
+				}
+				paths[i] = q
+				if len(paths) == 1 {
+					name = strings.TrimSuffix(name, filepath.Ext(name)) + ".jpg"
+				}
+			}
+		}
 		if it.enhance { // camera scans: straighten, crop to the page, even out the light
 			for i, p := range paths {
 				if imageExt[strings.ToLower(filepath.Ext(p))] {
@@ -201,12 +217,18 @@ func (j *Job) process(it *jobItem) {
 func (j *Job) ingest(it *jobItem, path, name string) {
 	j.set(it, "reading")
 	res, err := ingestFileStage(path, name, "upload", func(s string) { j.set(it, s) })
+	similar := ""
+	if err == nil && !res.Duplicate {
+		if l := similarDocs(DB, res.ID); len(l) > 0 {
+			similar = str(l[0]["title"])
+		}
+	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	var ie IngestError
 	switch {
 	case err == nil:
-		it.DocID = res.ID
+		it.DocID, it.Similar = res.ID, similar
 		if j.collection != 0 { // dropped onto a collection: file it there, even if it was already stored
 			addToCollection(DB, j.collection, res.ID)
 		}

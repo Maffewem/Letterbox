@@ -96,6 +96,20 @@ func ingestFileStage(src, originalName, source string, stage func(string)) (Inge
 	if !supported(ext) {
 		return IngestResult{}, IngestError{fmt.Sprintf("Unsupported file type '%s'. Supported: PDF, images (JPG/PNG/TIFF), TXT.", ext)}
 	}
+	if heicExt[ext] {
+		at("preparing")
+		tmp, err := os.MkdirTemp(sub("tmp"), "heic")
+		if err != nil {
+			return IngestResult{}, err
+		}
+		defer os.RemoveAll(tmp)
+		jpg, err := heicToJPEG(src, tmp)
+		if err != nil {
+			return IngestResult{}, IngestError{"Could not read this HEIC photo: " + err.Error()}
+		}
+		src, ext = jpg, ".jpg"
+		originalName = strings.TrimSuffix(originalName, filepath.Ext(originalName)) + ".jpg"
+	}
 	st, err := os.Stat(src)
 	if err != nil {
 		return IngestResult{}, err

@@ -8,7 +8,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /letterbox .
 
 FROM alpine:3.21
-RUN apk add --no-cache poppler-utils tesseract-ocr tesseract-ocr-data-eng ca-certificates \
+RUN apk add --no-cache poppler-utils libheif-tools tesseract-ocr tesseract-ocr-data-eng ca-certificates \
  && adduser -D -u 1000 app && mkdir /data && chown app /data
 COPY --from=build /letterbox /usr/local/bin/letterbox
 ENV UKDOCS_DATA=/data UKDOCS_WATCH=1 UKDOCS_ADDR=:8000

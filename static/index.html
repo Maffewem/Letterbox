@@ -168,7 +168,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 <div class="col">
 <header><div class="logo mlogo">Letter<span>box</span></div>
   <div class="sw"><input id="q" type="search" autocomplete="off" placeholder="Search everything — e.g. “british gas 2025”, “MOT”, “LS6 2QR”"><div id="sug"></div><span id="cmdk">/</span></div>
-  <input id="pick" type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.webp,.zip">
+  <input id="pick" type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.webp,.zip,.heic,.heif">
 </header>
 <div id="storewarn" role="alert" class="banner hide" style="margin:12px 16px 0"></div>
 <main id="main"></main>
@@ -420,6 +420,8 @@ function closeDoc(){if(location.hash.startsWith('#doc/'))history.back();else{hid
 $('#drawer').onclick=e=>{if(e.target.id==='drawer')closeDoc()};
 document.addEventListener('keydown',e=>{const t=e.target&&e.target.tagName,typing=/INPUT|TEXTAREA|SELECT/.test(t||'');if(((e.key==='k'||e.key==='K')&&(e.metaKey||e.ctrlKey))||(e.key==='/'&&!typing&&!e.metaKey&&!e.ctrlKey)){e.preventDefault();$('#q').focus();$('#q').select()}
   if(e.key==='Escape'&&$('#drawer').classList.contains('on'))closeDoc()});
+function dupBox(d){const l=d.similar||[];if(!l.length)return '';
+  return `<div class="banner" role="status"><b>This may be a copy.</b> It looks like ${l.map(x=>`<a href="#doc/${x.id}">${esc(x.title)}</a>`).join(', ')}. Check both before deleting either.</div>`}
 function collBox(d){const cs=d.collections||[];
   return `<div class="box"><b>Collections</b>
     <div style="margin:6px 0">${cs.length?cs.map(c=>`<span class="chip">${esc(c.name)} <a style="cursor:pointer" title="Open" onclick="closeDoc();openColl(${c.id})">open</a> · <a style="cursor:pointer" title="Remove from this collection" onclick="collRemove(${c.id},${d.id})">×</a></span>`).join(' '):'<span class="mute small">Not in any collection.</span>'}</div>
@@ -453,7 +455,7 @@ function drawDoc(){
   <div class="bar" style="margin-top:0"><button class="btn" onclick="closeDoc()">← Back</button>
     <button class="btn mo" onclick="$('#prev').classList.toggle('hide')"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg> Show / hide scan</button>
     <a class="btn" href="/api/documents/${d.id}/file?download=true">Download</a></div>
-  ${review}${revisitBox(d)}${collBox(d)}<div id="formbox" class="${!d.reviewed&&!editing?'hide':''}">
+  ${dupBox(d)}${review}${revisitBox(d)}${collBox(d)}<div id="formbox" class="${!d.reviewed&&!editing?'hide':''}">
   <label>Title</label><input id="f_title" value="${esc(d.title)}">
   <div class="row2"><div><label>Document date</label><input type="date" id="f_doc_date" value="${d.doc_date||''}"></div>
     <div><label>Due / expires</label><input type="date" id="f_due_date" value="${d.due_date||''}"></div></div>
@@ -540,7 +542,7 @@ async function log(){
 }
 
 /* ---------- upload ---------- */
-const OKEXT=/\.(pdf|png|jpe?g|tiff?|webp|txt|zip)$/i;
+const OKEXT=/\.(pdf|png|jpe?g|tiff?|webp|heic|heif|txt|zip)$/i;
 function xhrPost(url,fd,onp){return new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open('POST',url);x.responseType='json';
   x.upload.onprogress=e=>e.lengthComputable&&onp(e.loaded/e.total);
   x.onload=()=>x.status>=200&&x.status<300?res(x.response):rej(new Error((x.response&&(x.response.detail&&x.response.detail.message||x.response.detail))||x.statusText||'Upload failed'));
@@ -554,15 +556,16 @@ function rowText(r){
   const t=Math.max(0,Math.round((Date.now()-(r.since||Date.now()))/1000)),el=t>=5&&!FIN(r)&&r.stage!=='queued'?` · ${t>=60?Math.floor(t/60)+' min '+(t%60)+'s':t+'s'}`:'';
   if(r.zip&&r.total&&!FIN(r))return `Reading ${r.finished} of ${r.total} files${el}`;
   if(r.zip&&r.stage==='done'&&r.batch)return `${r.batch.added} added`+(r.batch.duplicates?`, ${r.batch.duplicates} already stored`:'');
+  if(r.stage==='done'&&r.similar)return 'Added · may be a copy';
   return (STAGE[r.stage]||r.stage)+el}
 function trayDraw(){const u=$('#up');if(!tray.length){u.classList.add('hide');return}
   u.classList.remove('hide');const fin=tray.filter(FIN).length,all=fin===tray.length,bad=tray.filter(r=>r.stage==='error').length;
   u.innerHTML=`<div class="uh"><span>${all?(bad?`Finished — ${bad} problem${bad>1?'s':''}`:'All done'):`Reading ${fin+1>tray.length?tray.length:fin+1} of ${tray.length}`}</span>${all?'<button onclick="trayClose()" aria-label="Close">Close</button>':''}</div>`+
   tray.map(r=>{const cls=r.stage==='done'||r.stage==='duplicate'?'ok':r.stage==='error'?'bad':'';
     const bar=r.stage==='up'?`<div class="trk"><i style="width:${Math.round((r.pct||0)*100)}%"></i></div>`:`<div class="trk ${FIN(r)||r.stage==='queued'?'':'busy'}"><i style="width:${FIN(r)?100:0}%"></i></div>`;
-    return `<div class="ur ${cls}"><div class="top"><span class="nm">${esc(r.name)}</span><span class="st">${esc(rowText(r))}</span></div>${bar}${r.stage==='error'&&r.error?`<div class="why">${esc(r.error)}</div>`:''}</div>`}).join('')}
+    return `<div class="ur ${cls}"><div class="top"><span class="nm">${esc(r.name)}</span><span class="st">${esc(rowText(r))}</span></div>${bar}${r.stage==='error'&&r.error?`<div class="why">${esc(r.error)}</div>`:''}${r.similar?`<div class="small mute">Looks like “${esc(r.similar)}”</div>`:''}</div>`}).join('')}
 function trayClose(){tray=[];trayStat={ok:0,dup:0,bad:0,first:false,batches:[]};clearTimeout(trayHide);trayDraw()}
-function applyItem(r,it,j){if(r.stage!==it.stage)r.since=Date.now();Object.assign(r,{stage:it.stage,error:it.error,docId:it.doc_id,zip:it.zip,total:it.total,finished:it.finished,batch:it.batch||r.batch});
+function applyItem(r,it,j){if(r.stage!==it.stage)r.since=Date.now();Object.assign(r,{stage:it.stage,error:it.error,docId:it.doc_id,similar:it.similar,zip:it.zip,total:it.total,finished:it.finished,batch:it.batch||r.batch});
   if(j&&j.done&&it.batch)r.batch=it.batch}
 function trayPoll(){if(trayTimer)return;trayTimer=setTimeout(async function tick(){
     trayTimer=null;const live=tray.filter(r=>r.job&&!FIN(r));
@@ -584,12 +587,12 @@ async function trayDoneRows(){let changed=false;
   if(tray.every(FIN)&&!tray.some(r=>r.stage==='up')){const s=trayStat,sk=s.skipped||0;
     toast(`${s.ok} added`+(s.into?` to “${s.into}”`:'')+(s.dup?`, ${s.dup} already stored`:'')+(sk?`, ${sk} unsupported skipped`:'')+(s.bad?`. ${s.bad} had a problem`:''));
     if(s.batches.length){state.imp=s.batches;s.batches=[];go('collections')}
-    if(!s.bad){clearTimeout(trayHide);trayHide=setTimeout(()=>{if(tray.every(FIN))trayClose()},7000)}}}
+    if(!s.bad&&!tray.some(r=>r.similar)){clearTimeout(trayHide);trayHide=setTimeout(()=>{if(tray.every(FIN))trayClose()},7000)}}}
 async function upload(files,opt={}){
   files=[...files];const skipped=files.filter(f=>!OKEXT.test(f.name)&&!f.name.startsWith('.')).length;
   files=files.filter(f=>OKEXT.test(f.name));
-  if(!files.length){if(skipped)toast(`${skipped} file(s) skipped — Letterbox takes PDF, JPG, PNG, TIFF, WebP, TXT and ZIP.`);return}
-  const imgs=files.length>1&&files.every(f=>/\.(png|jpe?g|tiff?|webp)$/i.test(f.name));
+  if(!files.length){if(skipped)toast(`${skipped} file(s) skipped — Letterbox takes PDF, JPG, PNG, HEIC, TIFF, WebP, TXT and ZIP.`);return}
+  const imgs=files.length>1&&files.every(f=>/\.(png|jpe?g|tiff?|webp|heic|heif)$/i.test(f.name));
   const combine=opt.combine||(imgs&&confirm(`Combine these ${files.length} images into one multi-page PDF?\n(OK = one document, Cancel = separate documents)`));
   const jobs=combine?[files]:files.map(f=>[f]);
   if(tray.every(FIN)){tray=[];trayStat={ok:0,dup:0,bad:0,first:false,batches:[]}}

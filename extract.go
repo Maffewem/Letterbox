@@ -27,7 +27,9 @@ import (
 
 var imageExt = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".tif": true, ".tiff": true, ".bmp": true, ".webp": true}
 
-func supported(ext string) bool { return imageExt[ext] || ext == ".pdf" || ext == ".txt" }
+func supported(ext string) bool {
+	return imageExt[ext] || heicExt[ext] || ext == ".pdf" || ext == ".txt"
+}
 
 func mimeFor(ext string) string {
 	switch ext {

@@ -282,7 +282,7 @@ async function account(){
     <p class="mute small">Everything already stored becomes yours. New documents are private to whoever adds them until they share them with the household.</p>
     <label for="a_n">Your name</label><input id="a_n" autocomplete="name"><label for="a_u">Username</label><input id="a_u" autocomplete="username" autocapitalize="none">
     ${pwField('a_p','Password (at least 10 characters)')}${pwField('a_p2','Password again')}
-    <div class="bar"><button class="btn pri" onclick="setupAccounts()">Create my account</button>${sess.server_password?'<button class="btn" onclick="signOut()">Sign out</button>':''}</div></div>`;return}
+    <div class="bar"><button class="btn pri" onclick="setupAccounts()">Create my account</button>${sess.server_password?'<button class="btn" onclick="signOut()">Sign out</button>':''}</div></div>${secBox()}`;return}
   const [people,log]=await Promise.all([api('/api/users'),api('/api/signins')]);
   $('#main').innerHTML=`<h1 class="pt">People &amp; sign-in</h1><div class="grid g2">
   <div class="card pf"><h2>${esc(u.name)}</h2><p class="mute small">Signed in as ${esc(u.username)}${u.admin?' · administrator':''}</p>
@@ -293,7 +293,10 @@ async function account(){
     ${pwField('t_p','Current password','current-password')}<div class="bar"><button class="btn" onclick="twoStep('${u.two_step?'off':'start'}')">${u.two_step?'Turn off':'Set up'}</button></div><div id="t_box"></div></div>
   <div class="card pf"><h2>People</h2><table>${people.map(p=>`<tr><td>${esc(p.name)}${p.username?`<br><span class="mute small">${esc(p.username)}${p.admin?' · administrator':''}${p.disabled?' · switched off':''}</span>`:''}</td><td style="text-align:right">${u.admin&&p.id!==u.id?`<button class="btn" onclick="resetFor(${p.id})">Reset password</button> <button class="btn" onclick="setDisabled(${p.id},${!p.disabled})">${p.disabled?'Switch on':'Switch off'}</button>`:''}</td></tr>`).join('')}</table>
     ${u.admin?`<h2>Add someone</h2><label for="n_n">Name</label><input id="n_n"><label for="n_u">Username</label><input id="n_u" autocapitalize="none">${pwField('n_p','Temporary password (they can change it)')}<div class="bar"><button class="btn pri" onclick="addPerson()">Add person</button></div>`:''}</div>
-  </div><div class="card" style="margin-top:16px"><h2>Sign-in history</h2><table><tr><th>When</th><th>Who</th><th>What</th><th>From</th></tr>${log.slice(0,30).map(x=>`<tr><td>${dmyt(x.ts)}</td><td>${esc(x.username)}</td><td>${esc(x.what)}</td><td class="mute small">${esc(x.ip)}</td></tr>`).join('')}</table></div>`}
+  </div><div class="card" style="margin-top:16px"><h2>Sign-in history</h2><table><tr><th>When</th><th>Who</th><th>What</th><th>From</th></tr>${log.slice(0,30).map(x=>`<tr><td>${dmyt(x.ts)}</td><td>${esc(x.username)}</td><td>${esc(x.what)}</td><td class="mute small">${esc(x.ip)}</td></tr>`).join('')}</table></div>${secBox()}`}
+const secBox=()=>`<div class="card" style="margin-top:16px"><h2>Encryption</h2><table>
+  <tr><td>This connection</td><td>${{'post-quantum':'<span class="chip ok">Post-quantum HTTPS</span>',https:'<span class="chip ok">HTTPS</span> <span class="mute small">This browser did not offer post-quantum key exchange.</span>',proxy:'<span class="chip ok">HTTPS</span> <span class="mute small">Handled by your proxy, which decides whether it is post-quantum.</span>',http:'<span class="chip warn">Not encrypted</span>'}[sess.connection]||''}</td></tr>
+  <tr><td>Stored files and backups</td><td>${sess.encrypted_files?'<span class="chip ok">AES-256</span>':'<span class="chip warn">Not encrypted</span>'}</td></tr></table></div>`;
 const post=async(url,json,method='POST')=>{try{return await api(url,{method,json})}catch(e){toast(e.message);return null}};
 async function setupAccounts(){if($('#a_p').value!==$('#a_p2').value)return toast('The two passwords do not match');
   if(await post('/api/setup',{name:$('#a_n').value,username:$('#a_u').value,password:$('#a_p').value}))location.reload()}

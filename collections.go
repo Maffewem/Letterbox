@@ -237,7 +237,7 @@ func (s *Server) collectionZip(w http.ResponseWriter, r *http.Request) {
 			fn = fmt.Sprintf("%s (%d)%s", base, i, ext)
 		}
 		used[fn] = true
-		f, err := os.Open(filepath.Join(dataDir(), str(d["stored_path"])))
+		f, err := openStored(filepath.Join(dataDir(), str(d["stored_path"])))
 		if err != nil {
 			continue
 		}

@@ -60,7 +60,12 @@ func deepReadOne() bool {
 	id, _ := rows[0]["id"].(int64)
 	title := str(rows[0]["title"])
 	edited := rows[0]["edited"] == int64(1)
-	ex, err := extractText(filepath.Join(dataDir(), str(rows[0]["stored_path"])))
+	var ex Extracted
+	p, cleanup, err := plainPath(filepath.Join(dataDir(), str(rows[0]["stored_path"])))
+	if err == nil {
+		ex, err = extractText(p)
+		cleanup()
+	}
 	err2 := tx(DB, func(t *sql.Tx) error {
 		if err != nil || ex.Partial { // could not do better: keep the skim and stop retrying
 			_, e := t.Exec("update documents set deep=0 where id=?", id)

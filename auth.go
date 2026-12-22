@@ -446,7 +446,8 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	accounts := hasAccounts(DB)
 	locked := userOf(r) == nil && (accounts || password() != "" && !serverSession(r))
-	writeJSON(w, 200, map[string]any{"accounts": accounts, "locked": locked, "server_password": password() != "", "user": userOf(r)})
+	writeJSON(w, 200, map[string]any{"accounts": accounts, "locked": locked, "server_password": password() != "", "user": userOf(r),
+		"connection": connectionKind(r), "encrypted_files": encOn()})
 }
 
 var usernameOK = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,31}$`)

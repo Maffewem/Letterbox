@@ -90,7 +90,10 @@ All settings are environment variables (see `.env.example`).
 | Setting | Meaning |
 |---|---|
 | `UKDOCS_DATA` | Where documents and the database live (default `./data`) |
-| `UKDOCS_PASSWORD` | Turns on a login (HTTP Basic, any username). **Set this**: the library holds NI numbers, bank details and ID. |
+| `UKDOCS_PASSWORD` | The password for the sign-in page until you create accounts (see "Households and accounts"). **Set this**: the library holds NI numbers, bank details and ID. |
+| `UKDOCS_KEY` or `UKDOCS_KEY_FILE` | Encrypts stored files and backups (see "Encryption"). **Lose this key and the documents are gone.** |
+| `UKDOCS_TLS_CERT` / `UKDOCS_TLS_KEY` | Certificate and key files, if Letterbox should serve HTTPS itself |
+| `UKDOCS_TLS_PQ_ONLY` | `1` refuses browsers without post-quantum key exchange |
 | `UKDOCS_ADDR` | Listen address, default `:8000`. Put it behind HTTPS (Tailscale, Caddy, a tunnel) before exposing it beyond your home. |
 | `UKDOCS_OCR_LANG` | Tesseract language (default `eng`; `eng+cym` for Welsh) |
 | `UKDOCS_BACKUP_COPY_DIR` / `UKDOCS_BACKUP_KEEP` | Also copy each backup zip here (a NAS, say); how many to keep (default 7) |
@@ -133,7 +136,7 @@ box and the document view say it may be a copy. Nothing is removed for you.
 
 ## A separate library for each person
 
-Until Letterbox has per-person logins, you can run one copy per person. Give each its own volume, port and password:
+Accounts keep documents private within one copy. For complete separation, run one copy per person, each with its own volume, port and password:
 
 ```bash
 docker run -d --name letterbox-sam -p 8001:8000 -e UKDOCS_PASSWORD='choose-a-password' -v letterbox-sam:/data letterbox
@@ -236,16 +239,46 @@ Forward a bill, or have a supplier email it straight to a dedicated mailbox, and
 
 ## Households and accounts
 
-Letterbox has **one shared login**, not separate user accounts. Anyone who knows the password sees everything, and the
-Activity log doesn't record who did what. For a household that is usually fine (one install, one password for the people
-who share the paperwork). Separate private libraries per person, or per-user permissions, are not supported yet.
-Meanwhile you can run a second instance with its own data folder and port for anyone who needs privacy.
+Open **People & sign-in** and create the first account. It becomes the administrator and owns everything already stored.
+Then add the others.
+
+* **Private by default.** A document is visible only to the person who added it, until they press **Share with household**.
+  Anyone can edit a shared document; only its owner can delete it or make it private again.
+* **Who is it for?** is a label on each document ("Sam", "the car") that you can filter by. It works without accounts too,
+  and does not hide anything.
+* Files from the `consume` folder and email-in go to the first administrator, privately.
+* Rules apply to the whole household, and everyone can see them. Collection names must be unique across the household.
+* Two-step sign-in (an authenticator app), a sign-in history, sign-out, and a growing delay after wrong passwords are built in.
+* Scripts that sent `UKDOCS_PASSWORD` as a header stop working once accounts exist.
+
+**What an administrator can reach.** They cannot open private documents in the app, but they can reset passwords, download
+backups (which hold everyone's documents), and usually control the server. Choose someone everyone trusts.
+
+Locked out? On the server: `docker exec <container> letterbox reset-password <username>`.
+
+## Encryption
+
+Set `UKDOCS_KEY` to a long random value (`openssl rand -base64 32`) and restart. Documents, thumbnails and backups are encrypted
+with AES-256-GCM, including those already stored. **Keep a copy of the key somewhere other than the server**: nobody can recover
+documents without it. Letterbox will not start with a missing or different key.
+
+* **Not encrypted:** the database on the server, which holds titles, details and the text read from each document (search needs
+  it). Use an encrypted disk to cover that. Backups contain the database and are encrypted whole.
+* **Not encrypted:** the cloud folder copy (`UKDOCS_MIRROR_DIR`), which exists to be readable, though backups copied there are.
+  Use an rclone `crypt` remote if you want it unreadable in the cloud. The Docker Compose file turns this folder on.
+* Backups copied elsewhere before you set the key stay as they were.
+* A key kept in the server's settings protects copied files and backups, not a server someone has taken over.
+* Open a backup anywhere: `UKDOCS_KEY='…' letterbox decrypt letterbox-backup-….zip.enc backup.zip`
+
+**Post-quantum.** Quantum computers threaten public-key methods, which Letterbox uses only for HTTPS. When it serves HTTPS itself
+it prefers the hybrid X25519 + ML-KEM-768 key exchange (FIPS 203), so traffic recorded now stays private. Behind a proxy, the
+proxy decides. Certificates themselves still use ordinary signatures, because browsers do not yet accept post-quantum ones.
+Stored files (AES-256), passwords (PBKDF2-SHA-256) and sign-in tokens do not depend on public-key methods.
 
 ## Backups
 
 The Home page has **Back up now**. A backup is a consistent snapshot of the database plus all documents, written as a zip to
-`<data>/backups` (and to `UKDOCS_BACKUP_COPY_DIR` if set). Backups are plain zips; keep them on an encrypted disk.
-There is no built-in encryption at rest.
+`<data>/backups` (and to `UKDOCS_BACKUP_COPY_DIR` if set). It is encrypted if `UKDOCS_KEY` is set, and a plain zip otherwise.
 
 ## Development
 
@@ -256,7 +289,8 @@ node demo/test_scanlib.js        # the scan-flattening engine in static/index.ht
 * The whole UI is one file, `static/index.html`, embedded into the binary at build time. Rebuild after editing it.
 * `demo/` holds the clickable demo page (`letterbox-demo.html`), its mock API (`mock.js`) and the scan-engine test.
 * Code layout: `uk.go` (UK rules), `ingest.go` (filing, shred checks, backup, mirror), `api.go` (HTTP API), `db.go`,
-  `extract.go` / `photo.go` (text, thumbnails, PDF assembly, photo clean-up), `rules.go`, `mailin.go`, `main.go`.
+  `extract.go` / `photo.go` (text, thumbnails, PDF assembly, photo clean-up), `rules.go`, `mailin.go`,
+  `auth.go` (accounts, who sees what), `crypt.go` (file encryption), `tls.go`, `main.go`.
 
 > Naming note: the app is called Letterbox, but settings keep their original `UKDOCS_*` names so existing setups keep working.
 
@@ -264,7 +298,7 @@ node demo/test_scanlib.js        # the scan-flattening engine in static/index.ht
 
 * OCR needs Tesseract; without it, scans are stored but unsearchable (flagged "Needs OCR"). Originals are stored
   unmodified, with no searchable-PDF output yet.
-* Single shared login (see above). No HEIC photos yet. Backups are not scheduled automatically.
+* Backups are not scheduled automatically.
 * The detection rules in `uk.go` are regex-based and will misfire on odd layouts. Every field is editable, and
   "Re-detect" re-runs them after you improve the rules.
 * The "found / check" chips show whether a value was found, not how confident the match was.

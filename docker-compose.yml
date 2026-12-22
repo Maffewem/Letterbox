@@ -10,6 +10,7 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       UKDOCS_PASSWORD: ${UKDOCS_PASSWORD:?Set UKDOCS_PASSWORD in a .env file next to this one}
+      UKDOCS_KEY: ${UKDOCS_KEY:-}          # encrypts stored files and backups; see README "Encryption"
       UKDOCS_OCR_LANG: ${UKDOCS_OCR_LANG:-eng}
       UKDOCS_BACKUP_KEEP: ${UKDOCS_BACKUP_KEEP:-7}
       # Email-in (optional): forward bills to a dedicated mailbox. Leave UKDOCS_IMAP_HOST empty to switch off.

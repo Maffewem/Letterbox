@@ -764,7 +764,7 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 	} else {
 		w.Header().Set("Content-Disposition", "inline")
 	}
-	http.ServeFile(w, r, p)
+	serveStored(w, r, p)
 }
 
 func urlEscape(s string) string {
@@ -792,7 +792,7 @@ func (s *Server) getThumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
-	http.ServeFile(w, r, p)
+	serveStored(w, r, p)
 }
 
 // ---------------------------------------------------------------- overview
@@ -934,7 +934,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) backups(w http.ResponseWriter, r *http.Request) {
-	files, _ := filepath.Glob(filepath.Join(sub("backups"), "*.zip"))
+	files := backupFiles()
 	out := []map[string]any{}
 	for _, f := range files {
 		if st, err := os.Stat(f); err == nil {
@@ -952,6 +952,9 @@ func (s *Server) getBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
+	if strings.HasSuffix(p, encSuffix) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(p)))
 	http.ServeFile(w, r, p)
 }

@@ -171,6 +171,17 @@ func ingestFileStage(src, originalName, source string, owner int64, stage func(s
 	if okThumb {
 		thumb = thumbRel
 	}
+	if err := seal(dest); err != nil { // tools have finished with the readable copy
+		os.Remove(dest)
+		os.Remove(filepath.Join(dataDir(), thumbRel))
+		return IngestResult{}, err
+	}
+	if okThumb {
+		if err := seal(filepath.Join(dataDir(), thumbRel)); err != nil {
+			os.Remove(filepath.Join(dataDir(), thumbRel))
+			thumb = ""
+		}
+	}
 	at("filing")
 	a := analyse(ex.Text, originalName, time.Now())
 	res, err := insertDoc(a, ex, sha, originalName, ext, rel, thumb, source, owner)
@@ -438,12 +449,12 @@ func mirrorDoc(q Q, docID int64) (string, error) {
 			rel = withID(rel)
 			dest = filepath.Join(root, rel)
 		}
-		if dst, err := os.Stat(dest); err != nil || dst.Size() != sst.Size() {
+		if dst, err := os.Stat(dest); err != nil || dst.Size() != plainSize(src, sst.Size()) {
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 				return "", err
 			}
 			tmp := filepath.Join(filepath.Dir(dest), "."+filepath.Base(dest)+".part") // hidden: sync clients skip half-written files
-			if err := copyFile(src, tmp); err != nil {
+			if err := copyStored(src, tmp); err != nil {
 				return "", err
 			}
 			if err := os.Rename(tmp, dest); err != nil {
@@ -453,6 +464,36 @@ func mirrorDoc(q Q, docID int64) (string, error) {
 	}
 	_, _ = q.Exec("update documents set mirror_path=? where id=?", rel, docID)
 	return rel, nil
+}
+
+// copyStored writes a readable copy: the cloud folder is there to be opened with other apps.
+func copyStored(src, dst string) error {
+	in, err := openStored(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Close())
+}
+
+// plainSize is a stored file's size once decrypted.
+func plainSize(path string, size int64) int64 {
+	f, err := openStored(path)
+	if err != nil {
+		return size
+	}
+	defer f.Close()
+	if !f.sealed {
+		return size
+	}
+	body := size - cryptHeader
+	chunks := (body + cryptChunk + 15) / (cryptChunk + 16)
+	return body - 16*chunks
 }
 
 // mirrorSafely is best effort: a full or offline cloud folder must never break scanning.
@@ -511,10 +552,19 @@ type BackupInfo struct {
 	CopiedTo any    `json:"copied_to"`
 }
 
+func backupFiles() []string {
+	plain, _ := filepath.Glob(filepath.Join(sub("backups"), "*.zip"))
+	sealed, _ := filepath.Glob(filepath.Join(sub("backups"), "*.zip"+encSuffix))
+	return append(plain, sealed...)
+}
+
 func makeBackup() (BackupInfo, error) {
 	started := nowStr()
 	outDir := sub("backups")
 	name := fmt.Sprintf("letterbox-backup-%s.zip", time.Now().UTC().Format("20060102-150405"))
+	if encOn() {
+		name += encSuffix
+	}
 	target := filepath.Join(outDir, name)
 
 	snapDir, err := os.MkdirTemp("", "snap")
@@ -526,12 +576,20 @@ func makeBackup() (BackupInfo, error) {
 	if _, err := DB.Exec("vacuum into ?", snap); err != nil { // consistent snapshot, safe while the app runs
 		return BackupInfo{}, err
 	}
-	part := strings.TrimSuffix(target, ".zip") + ".part"
+	part := strings.TrimSuffix(strings.TrimSuffix(target, encSuffix), ".zip") + ".part"
 	zf, err := os.Create(part)
 	if err != nil {
 		return BackupInfo{}, err
 	}
-	zw := zip.NewWriter(zf)
+	defer os.Remove(part)
+	defer zf.Close()
+	var sink io.WriteCloser = zf
+	if encOn() { // the whole zip is encrypted, database included
+		if sink, err = newEncWriter(zf); err != nil {
+			return BackupInfo{}, err
+		}
+	}
+	zw := zip.NewWriter(sink)
 	add := func(path, nameInZip string, deflate bool) error {
 		m := zip.Store
 		if deflate {
@@ -541,7 +599,7 @@ func makeBackup() (BackupInfo, error) {
 		if err != nil {
 			return err
 		}
-		f, err := os.Open(path)
+		f, err := openStored(path)
 		if err != nil {
 			return err
 		}
@@ -553,24 +611,42 @@ func makeBackup() (BackupInfo, error) {
 		return BackupInfo{}, err
 	}
 	root := dataDir()
-	_ = filepath.Walk(filepath.Join(root, "originals"), func(p string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
+	if err := filepath.Walk(filepath.Join(root, "originals"), func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || strings.HasSuffix(p, ".sealing") {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
 		ext := strings.ToLower(filepath.Ext(p)) // PDFs/JPEGs are already compressed: store, don't burn CPU
 		return add(p, filepath.ToSlash(rel), ext == ".txt" || ext == ".tif" || ext == ".tiff" || ext == ".bmp")
-	})
+	}); err != nil { // paper is shredded on the strength of this: an incomplete backup is not a backup
+		return BackupInfo{}, err
+	}
 	if err := zw.Close(); err != nil {
 		return BackupInfo{}, err
+	}
+	if encOn() {
+		if err := sink.Close(); err != nil {
+			return BackupInfo{}, err
+		}
 	}
 	if err := zf.Close(); err != nil {
 		return BackupInfo{}, err
 	}
+	if encOn() { // prove it opens again before relying on it
+		f, err := openStored(part)
+		if err != nil {
+			return BackupInfo{}, err
+		}
+		_, err = io.Copy(io.Discard, f)
+		f.Close()
+		if err != nil {
+			return BackupInfo{}, err
+		}
+	}
 	if err := os.Rename(part, target); err != nil { // atomic: never leave a half-written .zip that looks valid
 		return BackupInfo{}, err
 	}
-	old, _ := filepath.Glob(filepath.Join(outDir, "*-backup-*.zip"))
+	old := backupFiles()
 	sort.Sort(sort.Reverse(sort.StringSlice(old)))
 	if keep := backupKeep(); len(old) > keep {
 		for _, o := range old[keep:] {

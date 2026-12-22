@@ -17,6 +17,19 @@ import (
 var indexHTML []byte
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		if err := healthcheck(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) == 4 && os.Args[1] == "decrypt" {
+		if err := decryptFile(os.Args[2], os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Wrote", os.Args[3])
+		return
+	}
 	var err error
 	if DB, err = openDB(); err != nil {
 		log.Fatalf("database: %v", err)
@@ -32,6 +45,14 @@ func main() {
 	for _, d := range []string{"originals", "thumbs", "consume", "backups", "tmp"} {
 		sub(d)
 	}
+	if err := startEncryption(); err != nil {
+		log.Fatalf("encryption: %v", err)
+	}
+	cert, key, err := tlsFiles()
+	if err != nil {
+		log.Fatalf("https: %v", err)
+	}
+	go sealLibrary()() // the list is made now, before anything new can arrive
 	stop := make(chan struct{})
 	if watchConsume() {
 		startWatcher(stop)
@@ -55,7 +76,12 @@ func main() {
 		log.Printf("WARNING: %s", st.Warning)
 	}
 	log.Printf("Letterbox (Go) listening on %s, data in %s", addr, dataDir())
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	serve := srv.ListenAndServe
+	if cert != "" {
+		srv.TLSConfig = tlsConfig()
+		serve = func() error { return srv.ListenAndServeTLS(cert, key) }
+	}
+	if err := serve(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
 }

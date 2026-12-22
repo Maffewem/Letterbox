@@ -326,6 +326,7 @@ function todayCard(m,rem,rdy){
   if(soon.length)acts.push({k:'Due soon',h:`${soon.length} thing${soon.length==1?'':'s'} due within a week`,p:esc(soon[0].title)+(soon.length>1?` and ${soon.length-1} more`:''),b:'Open it',f:`openDoc(${soon[0].id})`});
   if(m.revisit&&m.revisit.due)acts.push({k:'Revisit',h:`${m.revisit.due} document${m.revisit.due==1?'':'s'} to keep or archive`,p:'You asked to be reminded: still needed, or time to archive?',b:'Have a look',f:"state.f.revisit='due';go('docs')"});
   if(rdy.length)acts.push({k:'Shred day',h:`${rdy.length} paper${rdy.length==1?'':'s'} ready to shred`,p:'Scanned, checked and backed up.',b:'See the list',f:"go('paper')"});
+  if(m.suggestions)acts.push({k:'Group',h:`${m.suggestions} collection suggestion${m.suggestions==1?'':'s'}`,p:'Documents that look like they belong together.',b:'Take a look',f:"go('collections')"});
   if(t.docs&&!m.last_backup)acts.push({k:'Safety',h:'No backup yet',p:'Make one before you shred anything.',b:'Back up now',f:"runAct('backup')"});
   if(!t.docs)acts.push({k:'Start',h:'Scan your first letter',p:'Hold it flat; the box turns green when the whole page is in view.',b:'Open camera',f:'openScan()'});
   if(!acts.length)return `<div class="today clear"><div class="tl"><div class="k">Today</div><h2>All clear</h2><p>Nothing needs your attention. ${t.shredded||0} paper${t.shredded==1?'':'s'} destroyed so far.</p></div></div>`;
@@ -426,8 +427,19 @@ async function collDelete(id){const c=state.meta.collections.find(x=>x.id==id);
   try{await api('/api/collections/'+id,{method:'DELETE'});state.f.collection='';go('collections')}catch(e){toast(e.message)}}
 async function collCreate(){const n=$('#cn').value.trim();if(!n)return toast('Give it a name, like “House purchase”');
   try{const r=await api('/api/collections',{method:'POST',json:{name:n,note:$('#cnote').value}});openColl(r.id)}catch(e){toast(e.message)}}
+/* suggestions: offered, never done without a yes */
+let sugs={};
+function sugCard(g,compact){sugs[g.id]=g;const k=esc(JSON.stringify(g.id)),n=g.docs.length,cr=g.action==='create';
+  return `<div class="${compact?'box':'card'} sugg" data-sug="${esc(g.id)}"><b>${cr?'Make a collection?':`Add to “${esc(g.name)}”?`}</b>
+    <p class="small mute" style="margin:4px 0 8px">${esc(g.why)}${compact&&n===1?'':': '+g.docs.slice(0,4).map(d=>`<a href="#doc/${d.id}">${esc(d.title)}</a>`).join(', ')+(n>4?` and ${n-4} more`:'')}.</p>
+    ${cr?`<input class="sn" aria-label="Collection name" value="${esc(g.name)}" style="width:100%">${g.can_auto?'<label class="chk"><input type="checkbox" class="sa" checked> Add future matches automatically</label>':''}`:''}
+    <div class="bar" style="margin:8px 0 0"><button class="btn pri" onclick="sugAnswer(${k},true,this)">${cr?'Create':'Add'}</button><button class="btn" onclick="sugAnswer(${k},false,this)">No thanks</button></div></div>`}
+async function sugAnswer(id,accept,b){const el=b.closest('.sugg'),r=await post('/api/collections/suggestions',{id,accept,name:el.querySelector('.sn')?.value||'',auto:!!el.querySelector('.sa')?.checked});if(!r)return;
+  toast(accept?`Added ${r.added} document${r.added==1?'':'s'} to “${r.name}”`:'OK, I won\'t suggest that again');
+  state.meta=await api('/api/meta');if($('#drawer').classList.contains('on'))showDoc(cur.id);else collections()}
+async function docSug(id){try{const l=await api('/api/collections/suggestions?document='+id),el=$('#docsug');if(el&&cur.id===id)el.innerHTML=l.map(g=>sugCard(g,true)).join('')}catch{}}
 async function collections(){
-  const cs=await api('/api/collections'),hd=cs.filter(c=>c.held),rest=cs.filter(c=>!c.held),imp=state.imp;state.imp=null;
+  const [cs,sg]=await Promise.all([api('/api/collections'),api('/api/collections/suggestions')]),hd=cs.filter(c=>c.held),rest=cs.filter(c=>!c.held),imp=state.imp;state.imp=null;
   const card=c=>`<div class="card" data-coll="${c.id}" data-name="${esc(c.name)}"><h2 style="margin:0 0 4px">${esc(c.name)}</h2>
     <p class="mute small" style="margin:0 0 8px">${c.n} document${c.n==1?'':'s'}${c.unreviewed?` · ${c.unreviewed} to check`:''}${c.paper?` · ${c.paper} paper at home`:''}${c.next_due?` · next date ${dmy(c.next_due)}`:''}</p>
     ${c.note?`<p class="small" style="margin:0 0 8px">${esc(c.note)}</p>`:''}
@@ -438,6 +450,7 @@ async function collections(){
   $('#main').innerHTML=`<div class="ph"><div><h1 class="pt">Collections</h1><p class="mute">Group everything that belongs together: a house purchase, a car, an insurance claim. Upload a zip and it waits here until you have sorted it. <b>Drag files onto a collection</b> to add them straight in.</p></div>
     <div class="bar" style="margin:0"><button class="btn" onclick="pick.click()">${I('upload')} Upload a zip</button></div></div>
   ${impBox}
+  ${sg.length?`<h2 class="h2i" style="margin:8px 0">Suggestions</h2><div class="grid g2" style="margin-bottom:16px">${sg.map(g=>sugCard(g)).join('')}</div>`:''}
   ${hd.length?`<h2 class="h2i" style="margin:8px 0">To sort</h2><div class="grid g2" style="margin-bottom:16px">${hd.map(card).join('')}</div>`:''}
   <h2 class="h2i" style="margin:8px 0">Your collections</h2>
   ${rest.length?`<div class="grid g2">${rest.map(card).join('')}</div>`:'<div class="card mute">No collections yet. Make one below, or select documents in the list and use “Add to collection”.</div>'}
@@ -518,7 +531,7 @@ function drawDoc(){
   <div class="bar" style="margin-top:0"><button class="btn" onclick="closeDoc()">← Back</button>
     <button class="btn mo" onclick="$('#prev').classList.toggle('hide')"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg> Show / hide scan</button>
     <a class="btn" href="/api/documents/${d.id}/file?download=true">Download</a></div>
-  ${dupBox(d)}${review}${whoBox(d)}${revisitBox(d)}${collBox(d)}<div id="formbox" class="${!d.reviewed&&!editing?'hide':''}">
+  ${dupBox(d)}${review}${whoBox(d)}${revisitBox(d)}<div id="docsug"></div>${collBox(d)}<div id="formbox" class="${!d.reviewed&&!editing?'hide':''}">
   <label>Title</label><input id="f_title" value="${esc(d.title)}">
   <div class="row2"><div><label>Document date</label><input type="date" id="f_doc_date" value="${d.doc_date||''}"></div>
     <div><label>Due / expires</label><input type="date" id="f_due_date" value="${d.due_date||''}"></div></div>
@@ -551,6 +564,7 @@ function drawDoc(){
    Text from ${esc(d.ocr_method)} · ${d.pages} page${d.pages==1?'':'s'} · added ${dmyt(d.added)}</div>
   <details style="margin-top:10px"><summary class="small mute">Extracted text</summary><pre class="small" style="white-space:pre-wrap;max-height:240px;overflow:auto">${esc(d.content||'(no text — OCR needed)')}</pre></details>
   ${d.mine===false?'':'<div class="bar"><button class="btn bad" onclick="del()">Delete digital copy</button></div>'}`;
+  docSug(d.id);
 }
 function fields(){const v=i=>$('#f_'+i).value;return{title:v('title'),doc_date:v('doc_date')||null,due_date:v('due_date')||null,correspondent:v('correspondent'),doc_type:v('doc_type'),tax_year:v('tax_year')||null,amount:v('amount')===''?null:parseFloat(v('amount')),reference:v('reference'),notes:v('notes'),tags:v('tags').split(',').map(s=>s.trim()).filter(Boolean)}}
 async function save(extra={},quiet){try{const before=cur.correspondent||'';

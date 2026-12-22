@@ -75,6 +75,9 @@ func deepReadOne() bool {
 		if _, e := t.Exec("update documents set content=?,pages=?,ocr_method=?,deep=0 where id=?", ex.Text, ex.Pages, ex.Method, id); e != nil {
 			return e
 		}
+		if e := indexKeys(t, id); e != nil {
+			return e
+		}
 		if !edited { // nothing typed by the user yet: refresh the details from the better text
 			if e := reanalyseDoc(t, id); e != nil {
 				return e

@@ -199,6 +199,7 @@ func (s *Server) collectionDocs(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Remove {
 			_, _ = DB.Exec("delete from collection_documents where collection_id=? and document_id=?", c["id"], i)
+			takenOut(DB, uidOf(r), c["id"].(int64), i)
 		} else {
 			addToCollection(DB, c["id"].(int64), i)
 		}

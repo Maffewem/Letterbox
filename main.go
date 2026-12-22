@@ -52,6 +52,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("https: %v", err)
 	}
+	go indexOldKeys()
 	go sealLibrary()() // the list is made now, before anything new can arrive
 	stop := make(chan struct{})
 	if watchConsume() {

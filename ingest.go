@@ -282,6 +282,9 @@ func insertDoc(a Analysis, ex Extracted, sha, originalName, ext, rel, thumb, sou
 			detail += "; filed in: " + strings.Join(ev.Collections, ", ")
 		}
 		logEvent(t, &id, a.Title, "ingested", detail)
+		if err := indexKeys(t, id); err != nil {
+			return err
+		}
 		res = IngestResult{ID: id}
 		return nil
 	})

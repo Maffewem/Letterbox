@@ -502,6 +502,9 @@ func (s *Server) setupAccounts(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		if _, err := t.Exec("update suggestion_dismissed set user_id=?", id); err != nil {
+			return err
+		}
 		return nil
 	})
 	if err == errNotFound {

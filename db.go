@@ -29,7 +29,12 @@ create table if not exists documents(
   physical_at text, verified_at text, mirror_path text,
   review_on text, archived integer not null default 0,
   deep integer not null default 0, edited integer not null default 0,
-  owner_id integer, shared integer not null default 0, person text);
+  owner_id integer, shared integer not null default 0, person text, keys_v integer not null default 0);
+create table if not exists doc_keys(
+  document_id integer not null references documents(id) on delete cascade,
+  kind text not null, key text not null, label text not null, primary key(document_id, kind, key));
+create index if not exists ix_doc_keys on doc_keys(kind, key);
+create table if not exists suggestion_dismissed(user_id integer not null, id text not null, primary key(user_id, id));
 create table if not exists users(
   id integer primary key, username text not null unique collate nocase, name text not null,
   pass_hash text not null, admin integer not null default 0, disabled integer not null default 0,
@@ -50,6 +55,9 @@ create table if not exists collection_documents(
   collection_id integer references collections(id) on delete cascade,
   document_id integer references documents(id) on delete cascade,
   primary key(collection_id, document_id));
+create table if not exists collection_keys(
+  collection_id integer not null references collections(id) on delete cascade,
+  kind text not null, key text not null, auto integer not null default 0, primary key(collection_id, kind, key));
 create table if not exists rules(
   id integer primary key, name text not null, keywords text not null,
   match_all integer not null default 0, tags text default '', correspondent text default '',
@@ -125,7 +133,7 @@ func openDB() (*sql.DB, error) {
 		}
 	}
 	for _, c := range [][3]string{ // upgrade: accounts and "whose is this"
-		{"documents", "owner_id", "integer"}, {"documents", "shared", "integer not null default 0"}, {"documents", "person", "text"},
+		{"documents", "owner_id", "integer"}, {"documents", "shared", "integer not null default 0"}, {"documents", "person", "text"}, {"documents", "keys_v", "integer not null default 0"},
 		{"collections", "owner_id", "integer"}, {"events", "owner_id", "integer"},
 	} {
 		if has, err := tableHasColumn(db, c[0], c[1]); err != nil {

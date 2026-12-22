@@ -168,6 +168,11 @@ Tags still exist too: use them for light labels (*Sensitive*, *Banking*), and co
 collection's page, and they are read and filed straight into it. A zip dropped this way is unpacked into the collection
 rather than held as a separate import batch. A file you already have is not stored twice, but is added to the collection.
 
+**Suggestions.** Letterbox offers a collection when documents share something specific: a number plate, a labelled property
+address, or a policy, agreement or claim number. It also offers one for a single finance agreement, mortgage, tenancy or V5C.
+You can rename it, and choose whether future matches are added automatically. Documents that fit a collection you already have
+are offered to it. The same company alone is never a reason. If you say no, or take a document out, it does not ask again.
+
 ## Rules: auto-tag and group
 
 **Rules** tab: "if a document mentions *Barclays* or *Barclaycard* then add tag *Banking*, set sender *Barclays*".

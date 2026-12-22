@@ -184,6 +184,8 @@ func newServer(index []byte) http.Handler {
 	m.HandleFunc("GET /api/documents/{id}/suggest-rule", s.doc(s.suggestRule))
 	m.HandleFunc("GET /api/collections", s.listCollections)
 	m.HandleFunc("POST /api/collections", s.createCollectionAPI)
+	m.HandleFunc("GET /api/collections/suggestions", s.listSuggestions)
+	m.HandleFunc("POST /api/collections/suggestions", s.answerSuggestion)
 	m.HandleFunc("GET /api/collections/{id}", s.getCollection)
 	m.HandleFunc("PATCH /api/collections/{id}", s.patchCollection)
 	m.HandleFunc("DELETE /api/collections/{id}", s.deleteCollection)
@@ -843,6 +845,7 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 		"revisit": map[string]any{"due": n("select count(*) n from "+docs+" where archived=0 and review_on is not null and review_on<=?", time.Now().Format("2006-01-02")),
 			"archived": n("select count(*) n from " + docs + " where archived=1")},
 		"collections": collectionList(q, uid),
+		"suggestions": len(collectionSuggestions(q, uid)),
 		"people":      peopleList(q, uid),
 		"held":        one("select count(*) docs from " + docs + " d where " + held("d")),
 		"totals": one(`select count(*) docs, sum(reviewed=0 and archived=0 and not ` + held("d") + `) inbox, sum(physical='shredded') shredded,
@@ -1205,6 +1208,7 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 			}
 			if b.RemoveColl != 0 {
 				_, _ = t.Exec("delete from collection_documents where collection_id=? and document_id=?", b.RemoveColl, i)
+				takenOut(t, uid, b.RemoveColl, i)
 			}
 			for _, tg := range b.AddTags {
 				_ = addTag(t, i, tg)

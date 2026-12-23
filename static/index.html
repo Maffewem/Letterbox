@@ -154,6 +154,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   .row2{gap:8px}table td,table th{padding:8px 6px}
   #scanbox{border-radius:16px 16px 0 0!important}#scan{align-items:flex-end!important;padding:0!important}#scanbox{width:100%!important}
 }
+main a[href]:not(.btn),#side a[href]:not(.btn){color:var(--brand)}.card,.box,.banner,#side,#sug{overflow-wrap:anywhere}
 #gate{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}#gate.hide{display:none}
 #gate form{width:min(360px,100%);margin:auto}#gate h1{margin:0 0 4px;font-size:22px}#gate .btn{width:100%;margin-top:16px;min-height:44px}#gate .err{color:var(--bad);margin:10px 0 0}
 .pf label{display:block;margin-top:10px}.pf input{width:100%}#acct{margin-left:8px;white-space:nowrap}
@@ -230,7 +231,7 @@ let qt,sugSeq=0;
 const sug=$('#sug');
 function sugHide(){sug.style.display='none';sug.innerHTML=''}
 const ACTS=[['Scan a document','scan','camera'],['Upload files','upload','upload'],['Back up now','backup','cloud'],['Review what needs checking','review','check'],['Shred day: what is ready','shred','paper'],['Revisit: keep or archive','revisit','check'],['Collections and imports','collections','grid'],['Open rules','rules','tag'],['Activity log','log','log']];
-async function runAct(a){if(a==='scan')openScan();else if(a==='upload')pick.click();else if(a==='backup'){try{toast('Backing up…');const r=await api('/api/backup',{method:'POST'});toast('Backup created: '+r.name);render()}catch(x){toast(x.message)}}
+async function runAct(a){if(a==='scan')openScan();else if(a==='upload')pick.click();else if(a==='backup')doBackup()
   else if(a==='review')startReview();else if(a==='shred')go('paper');else if(a==='revisit'){state.f.revisit='due';go('docs')}else if(a==='collections')go('collections');else if(a==='rules')go('rules');else if(a==='log')go('log')}
 async function sugShow(){
   const q=$('#q').value.trim(),my=++sugSeq;let h='';
@@ -293,7 +294,7 @@ async function account(){
     ${pwField('t_p','Current password','current-password')}<div class="bar"><button class="btn" onclick="twoStep('${u.two_step?'off':'start'}')">${u.two_step?'Turn off':'Set up'}</button></div><div id="t_box"></div></div>
   <div class="card pf"><h2>People</h2><table>${people.map(p=>`<tr><td>${esc(p.name)}${p.username?`<br><span class="mute small">${esc(p.username)}${p.admin?' · administrator':''}${p.disabled?' · switched off':''}</span>`:''}</td><td style="text-align:right">${u.admin&&p.id!==u.id?`<button class="btn" onclick="resetFor(${p.id})">Reset password</button> <button class="btn" onclick="setDisabled(${p.id},${!p.disabled})">${p.disabled?'Switch on':'Switch off'}</button>`:''}</td></tr>`).join('')}</table>
     ${u.admin?`<h2>Add someone</h2><label for="n_n">Name</label><input id="n_n"><label for="n_u">Username</label><input id="n_u" autocapitalize="none">${pwField('n_p','Temporary password (they can change it)')}<div class="bar"><button class="btn pri" onclick="addPerson()">Add person</button></div>`:''}</div>
-  </div><div class="card" style="margin-top:16px"><h2>Sign-in history</h2><table><tr><th>When</th><th>Who</th><th>What</th><th>From</th></tr>${log.slice(0,30).map(x=>`<tr><td>${dmyt(x.ts)}</td><td>${esc(x.username)}</td><td>${esc(x.what)}</td><td class="mute small">${esc(x.ip)}</td></tr>`).join('')}</table></div>${secBox()}`}
+  </div><div class="card" style="margin-top:16px"><h2>Sign-in history</h2><table><tr><th>When</th><th>Who</th><th>What</th><th>From</th></tr>${log.slice(0,30).map(x=>`<tr><td>${dmyt(x.ts)}</td><td>${esc(x.username)}</td><td>${esc(x.what)}</td><td class="mute small">${esc(x.ip)}</td></tr>`).join('')}</table></div>${secBox()}<p class="small mute">${verLine(state.meta.version)}</p>`}
 const secBox=()=>`<div class="card" style="margin-top:16px"><h2>Encryption</h2><table>
   <tr><td>This connection</td><td>${{'post-quantum':'<span class="chip ok">Post-quantum HTTPS</span>',https:'<span class="chip ok">HTTPS</span> <span class="mute small">This browser did not offer post-quantum key exchange.</span>',proxy:'<span class="chip ok">HTTPS</span> <span class="mute small">Handled by your proxy, which decides whether it is post-quantum.</span>',http:'<span class="chip warn">Not encrypted</span>'}[sess.connection]||''}</td></tr>
   <tr><td>Stored files and backups</td><td>${sess.encrypted_files?'<span class="chip ok">AES-256</span>':'<span class="chip warn">Not encrypted</span>'}</td></tr></table></div>`;
@@ -327,15 +328,15 @@ function todayCard(m,rem,rdy){
   if(m.revisit&&m.revisit.due)acts.push({k:'Revisit',h:`${m.revisit.due} document${m.revisit.due==1?'':'s'} to keep or archive`,p:'You asked to be reminded: still needed, or time to archive?',b:'Have a look',f:"state.f.revisit='due';go('docs')"});
   if(rdy.length)acts.push({k:'Shred day',h:`${rdy.length} paper${rdy.length==1?'':'s'} ready to shred`,p:'Scanned, checked and backed up.',b:'See the list',f:"go('paper')"});
   if(m.suggestions)acts.push({k:'Group',h:`${m.suggestions} collection suggestion${m.suggestions==1?'':'s'}`,p:'Documents that look like they belong together.',b:'Take a look',f:"go('collections')"});
-  if(t.docs&&!m.last_backup)acts.push({k:'Safety',h:'No backup yet',p:'Make one before you shred anything.',b:'Back up now',f:"runAct('backup')"});
+  if(t.docs&&isAdmin()&&!m.last_safe_backup)acts.push({k:'Safety',h:'No backup away from the server',p:'Make one before you shred anything.',b:'Back up now',f:"runAct('backup')"});
   if(!t.docs)acts.push({k:'Start',h:'Scan your first letter',p:'Hold it flat; the box turns green when the whole page is in view.',b:'Open camera',f:'openScan()'});
   if(!acts.length)return `<div class="today clear"><div class="tl"><div class="k">Today</div><h2>All clear</h2><p>Nothing needs your attention. ${t.shredded||0} paper${t.shredded==1?'':'s'} destroyed so far.</p></div></div>`;
   const a=acts[0];return `<div class="today"><div class="tl"><div class="k">Today · ${esc(a.k)}</div><h2>${a.h}</h2><p>${a.p}</p></div><button class="btn big" style="flex:0 0 auto" onclick="${a.f}">${a.b}</button>
     ${acts.length>1?`<div class="later">${acts.slice(1).map(x=>`<a onclick="${x.f}">${x.h}</a>`).join('')}</div>`:''}</div>`}
 async function home(){
   const m=state.meta,t=m.totals;const [rem,sd]=await Promise.all([api('/api/reminders?days=90'),api('/api/shred?verdict=ready')]);const rdy=sd.items;
-  const ty=m.tax_years.map(x=>`<tr class="row" onclick="state.f.tax_year='${esc(x.name)}';go('docs')"><td>${esc(x.name)}${x.name===m.current_tax_year?' <span class="chip">current</span>':''}</td><td class="mute" style="text-align:right">${x.n} document${x.n==1?'':'s'}</td></tr>`).join('');
-  const lb=m.last_backup?`<span class="mute small">Last backup ${dmyt(m.last_backup)}</span>`:'<b style="color:var(--bad)">No backup yet</b>';
+  const ty=m.tax_years.map(x=>`<tr class="row" data-ty="${esc(x.name)}" onclick="state.f.tax_year=this.dataset.ty;go('docs')"><td>${esc(x.name)}${x.name===m.current_tax_year?' <span class="chip">current</span>':''}</td><td class="mute" style="text-align:right">${x.n} document${x.n==1?'':'s'}</td></tr>`).join('');
+  const lb=m.last_safe_backup?`<span class="mute small">Last copy kept elsewhere: ${dmyt(m.last_safe_backup)}</span>`:m.last_backup?'<b class="small" style="color:var(--warn)">Only on the server\'s own disk. If that fails, it goes too.</b>':'<b style="color:var(--bad)">No backup yet</b>';
   const store=m.cloud.enabled?`${I('cloud')} Cloud storage: ${m.cloud.waiting?`<b style="color:var(--warn)">${m.cloud.waiting} waiting to upload</b>`:'<b style="color:var(--ok)">everything uploaded</b>'}${m.cloud.last_ok?' · last upload '+dmyt(m.cloud.last_ok):' · no upload has completed yet, check the rclone container'}`
     :m.mirror.enabled?`${I('cloud')} Cloud folder copy: ${m.mirror.pending?`<b style="color:var(--warn)">${m.mirror.pending} waiting</b> <button class="btn" onclick="syncMirror()">Sync now</button>`:'<b style="color:var(--ok)">all documents copied</b>'}${m.mirror.error?` · <span style="color:var(--bad)">${esc(m.mirror.error)}</span>`:''}`
     :`${I('cloud')} No cloud copy set up yet. The README explains how to mirror into OneDrive or iCloud.`;
@@ -352,7 +353,7 @@ async function home(){
   <div class="stats">
     <button class="stat" onclick="state.f.reviewed='false';go('docs')"><span class="mute small">To review</span><span class="big">${t.inbox||0}</span><span class="mute small">${t.inbox?'Tap to check what was filled in':'All caught up'}</span></button>
     <button class="stat" onclick="go('paper')"><span class="mute small">Paper still at home</span><span class="big">${t.paper_left||0}</span><span class="mute small">${t.shredded||0} destroyed so far</span></button>
-    <div class="stat static" ${isAdmin()?'':'hidden'}><span class="mute small">Backup</span><span style="font-size:18px;font-weight:600;margin:4px 0">${m.last_backup?'Backed up':'Not backed up'}</span>${lb}<span><button class="btn pri" id="bk">Back up now</button> <span class="small mute" id="bkm"></span></span></div>
+    <div class="stat static" ${isAdmin()?'':'hidden'}><span class="mute small">Backup</span><span style="font-size:18px;font-weight:600;margin:4px 0">${m.last_safe_backup?'Backed up':'Not safely backed up'}</span>${lb}<span><button class="btn pri" id="bk">Back up now</button> <span class="small mute" id="bkm"></span></span></div>
   </div>
   <div class="grid g2">
     <div class="card"><h2>Coming up</h2>${rem.length?`<table>${rem.map(r=>`<tr class="row" onclick="openDoc(${r.id})"><td>${dmy(r.due_date)}<br><span class="chip ${r.days<0?'bad':r.days<=14?'warn':''}">${r.days<0?-r.days+' days ago':r.days===0?'today':r.days>60?'in '+Math.round(r.days/30)+' months':'in '+r.days+' days'}</span></td><td>${r.expiry?'<span class="mute small">Expires</span><br>':''}${esc(r.title)}${r.amount?'<br><span class="mute small">'+gbp(r.amount)+'</span>':''}</td></tr>`).join('')}</table>`:'<p class="mute">Nothing due in the next 90 days. Dates after words like “expires” or “payment due” are picked up automatically.</p>'}</div>
@@ -362,8 +363,8 @@ async function home(){
   <div class="foot small mute"><div>${store}</div>
     <div>Add documents by dragging files (or whole folders) onto this window, with Upload, or by dropping them in the <code>consume</code> folder. Several photos of one letter? Use Scan.</div>
     ${m.email_in&&m.email_in.enabled?`<div>Email-in is on: forward bills to your Letterbox mailbox. ${m.email_in.error?`<span style="color:var(--bad)">Problem: ${esc(m.email_in.error)}</span>`:m.email_in.last_ok?'Last checked '+dmyt(m.email_in.last_ok)+'.':'Checking…'}</div>`:''}
-    <div><a href="#log">Activity log</a></div></div>`;
-  if($('#bk'))$('#bk').onclick=async e=>{e.target.disabled=true;$('#bkm').textContent='Working…';try{const r=await api('/api/backup',{method:'POST'});toast('Backup created: '+r.name);render()}catch(x){toast(x.message);e.target.disabled=false}};
+    <div><a href="#log">Activity log</a></div>${verLine(m.version)}</div>`;
+  if($('#bk'))$('#bk').onclick=async e=>{e.target.disabled=true;$('#bkm').textContent='Working…';await doBackup()};
 }
 
 /* ---------- documents ---------- */
@@ -428,6 +429,7 @@ async function collDelete(id){const c=state.meta.collections.find(x=>x.id==id);
 async function collCreate(){const n=$('#cn').value.trim();if(!n)return toast('Give it a name, like “House purchase”');
   try{const r=await api('/api/collections',{method:'POST',json:{name:n,note:$('#cnote').value}});openColl(r.id)}catch(e){toast(e.message)}}
 /* suggestions: offered, never done without a yes */
+const verLine=v=>!v?'':`<div>Letterbox ${esc(v.current)} · ${v.available?`<b style="color:var(--warn)">Version ${esc(v.latest)} is available.</b> Back up, then redeploy to update. <a href="${esc(v.url)}" target="_blank" rel="noopener">What changed</a>`:!v.check?'update check is off':v.latest?'up to date':v.error?`couldn't check for updates: ${esc(v.error)}`:'checking for updates…'}</div>`;
 let sugs={};
 function sugCard(g,compact){sugs[g.id]=g;const k=esc(JSON.stringify(g.id)),n=g.docs.length,cr=g.action==='create';
   return `<div class="${compact?'box':'card'} sugg" data-sug="${esc(g.id)}"><b>${cr?'Make a collection?':`Add to “${esc(g.name)}”?`}</b>
@@ -551,7 +553,7 @@ function drawDoc(){
     ${s.verdict==='shredded'?'':`<ul class="steps">
       <li class="d">Scanned and stored</li>
       <li class="${st.verified?'d':''}">Scan checked — every page present and readable</li>
-      <li class="${st.backed_up?'d':''}">Included in a backup</li>
+      <li class="${st.backed_up?'d':''}">In a backup kept off this server's disk</li>
       ${'cloud_copy' in st?`<li class="${st.cloud_copy?'d':''}">Copied to your cloud folder</li>`:''}
       <li class="${st.original_not_needed?'d':''}">Paper original has no legal value</li></ul>`}
     ${s.verdict==='shredded'?'':`<div class="bar">
@@ -593,7 +595,12 @@ async function offerRule(id){let s;try{s=await api(`/api/documents/${id}/suggest
       toast('Rule created — it will file new documents automatically.');if(s.also_matches)applyRule(r.id)}})}
 async function reanalyse(){if(!confirm('Re-run detection? This overwrites title, dates, type, tax year and amount.'))return;cur=await api(`/api/documents/${cur.id}/reanalyse`,{method:'POST'});drawDoc()}
 async function syncMirror(){toast('Copying to cloud folder…');try{const r=await api('/api/mirror/sync',{method:'POST'});toast(r.failed?`${r.synced} copied, ${r.failed} failed: ${r.error}`:`${r.synced} documents in your cloud folder`);render()}catch(e){toast(e.message)}}
-async function backupNow(){toast('Backing up…');try{await api('/api/backup',{method:'POST'});cur=await api('/api/documents/'+cur.id);drawDoc();toast('Backup complete')}catch(e){toast(e.message)}}
+async function backupNow(){await doBackup();cur=await api('/api/documents/'+cur.id);drawDoc()}
+/* a backup on the server's own disk is lost with it, so making one also saves a copy to this device */
+async function doBackup(){toast('Backing up…');try{const r=await api('/api/backup',{method:'POST'}),before=(await api('/api/meta')).last_safe_backup,a=document.createElement('a');
+  a.href='/api/backups/'+encodeURIComponent(r.name);a.download=r.name;document.body.append(a);a.click();a.remove();toast('Saving a copy to this device. Keep it somewhere other than the server.');
+  for(let i=0;i<20;i++){await new Promise(f=>setTimeout(f,500));state.meta=await api('/api/meta');if(state.meta.last_safe_backup!==before)break}
+  if(!$('#drawer').classList.contains('on'))render()}catch(x){toast(x.message)}}
 async function shred(){
   if(!confirm('Only confirm once the paper has actually been destroyed. This is written to the activity log.'))return;
   try{cur=await api('/api/documents/'+cur.id,{method:'PATCH',json:{physical:'shredded'}});drawDoc();toast('Recorded. Shred it securely (cross-cut) — the digital copy is now the record.')}catch(e){toast(e.message+(e.detail&&e.detail.reasons?': '+e.detail.reasons.join(' '):''))}}
@@ -604,7 +611,7 @@ async function paper(){
   const r=await api('/api/shred');
   const g={ready:[],pending:[],keep:[]};r.items.forEach(i=>(g[i.shred.verdict]||g.pending).push(i));
   const tbl=(rows,why)=>rows.length?`<table>${rows.map(i=>`<tr class="row" onclick="openDoc(${i.id})"><td>${esc(i.title)}<br><span class="mute small">${esc(i.doc_type)} · ${dmy(i.doc_date)}</span></td><td class="small">${why(i)}</td></tr>`).join('')}</table>`:'<p class="mute">None.</p>';
-  $('#main').innerHTML=`<h1 class="pt">Paper</h1><p class="sub">A document's paper original appears under “Ready” only when it is scanned, you've checked the scan, it is in a backup, and it isn't a type that normally needs the original. ${r.last_backup?'Last backup '+dmyt(r.last_backup)+'.':'No backup yet.'}</p>
+  $('#main').innerHTML=`<h1 class="pt">Paper</h1><p class="sub">A document's paper original appears under “Ready” only when it is scanned, you've checked the scan, it is in a backup kept off this server, and it isn't a type that normally needs the original. ${r.last_backup?'Last backup '+dmyt(r.last_backup)+'.':'No backup yet.'}</p>
   <div class="grid g3">
    <div class="card"><h2 class="h2i"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> Ready to shred (${g.ready.length})</h2>${tbl(g.ready,i=>'All checks passed')}${g.ready.length?`<div class="bar"><button class="btn pri" onclick="bulkShred(${JSON.stringify(g.ready.map(i=>i.id))})">I've shredded all ${g.ready.length}</button></div>`:''}</div>
    <div class="card"><h2>Steps outstanding (${g.pending.length})</h2>${tbl(g.pending,i=>i.shred.reasons.map(esc).join('<br>'))}</div>

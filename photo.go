@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	_ "image/gif"
@@ -18,13 +19,21 @@ import (
 // Standard library plus x/image only. Analysis runs on a ~400px copy, so a 12MP photo costs tens of
 // milliseconds. Conservative: when unsure it leaves the photo alone.
 
-const smallSide = 400
+const (
+	smallSide = 400
+	maxPixels = 64_000_000
+)
 
 // ---------------------------------------------------------------- loading with EXIF orientation
 func loadOriented(path string) (*image.RGBA, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
+	}
+	if c, _, err := image.DecodeConfig(bytes.NewReader(b)); err != nil {
+		return nil, err
+	} else if int64(c.Width)*int64(c.Height) > maxPixels { // a tiny file can unpack to gigabytes
+		return nil, errors.New("this picture is too large to read")
 	}
 	img, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {

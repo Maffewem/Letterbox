@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Letterbox: one static binary + poppler (PDF text/thumbnails) + tesseract (OCR).
-FROM golang:1.27-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

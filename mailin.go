@@ -7,6 +7,7 @@ package main
 // Nothing is ever deleted from the mailbox.
 
 import (
+	"crypto/tls"
 	"fmt"
 	"io"
 	"log"
@@ -115,7 +116,7 @@ func fileMessage(r io.Reader) ([]MailResult, bool, error) {
 				continue
 			}
 			n++
-			fp := filepath.Join(tmp, fmt.Sprintf("%d-%s", n, filepath.Base(name)))
+			fp := filepath.Join(tmp, fmt.Sprintf("%d%s", n, tidyExt(name)))
 			if os.WriteFile(fp, data, 0o644) != nil {
 				continue
 			}
@@ -169,6 +170,11 @@ func pollOnce() (int, error) {
 		return 0, err
 	}
 	defer c.Logout()
+	if imapPort() == 143 { // never send the mailbox password unencrypted
+		if err := c.StartTLS(&tls.Config{ServerName: host}); err != nil {
+			return 0, fmt.Errorf("the mail server would not switch to an encrypted connection: %w", err)
+		}
+	}
 	if err := c.Login(imapUser(), imapPassword()); err != nil {
 		return 0, err
 	}

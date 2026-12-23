@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -45,6 +46,7 @@ func main() {
 	for _, d := range []string{"originals", "thumbs", "consume", "backups", "tmp"} {
 		sub(d)
 	}
+	lockDown()
 	if err := startEncryption(); err != nil {
 		log.Fatalf("encryption: %v", err)
 	}
@@ -53,6 +55,7 @@ func main() {
 		log.Fatalf("https: %v", err)
 	}
 	go indexOldKeys()
+	go remakeThumbs()
 	go sealLibrary()() // the list is made now, before anything new can arrive
 	stop := make(chan struct{})
 	if watchConsume() {
@@ -60,6 +63,7 @@ func main() {
 	}
 	startDeepWorker(stop)
 	startMailIn()
+	startUpdateCheck(stop)
 
 	addr := env("UKDOCS_ADDR", ":8000")
 	srv := &http.Server{Addr: addr, Handler: newServer(indexHTML), ReadHeaderTimeout: 15 * time.Second}
@@ -73,6 +77,9 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(ctx)
 	}()
+	if password() == "" && !hasAccounts(DB) {
+		log.Printf("WARNING: no password is set, so anyone who can reach %s can open everything. Set UKDOCS_PASSWORD or create an account.", addr)
+	}
 	if st := storageStatus(); !st.Persistent {
 		log.Printf("WARNING: %s", st.Warning)
 	}
@@ -84,5 +91,23 @@ func main() {
 	}
 	if err := serve(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
+	}
+}
+
+// lockDown keeps other users of this machine out of the stored documents, and points temporary
+// files at the data folder: a container's /tmp can be tiny, and readable copies belong in one place.
+func lockDown() {
+	for _, d := range []string{"originals", "thumbs", "backups", "tmp"} {
+		_ = os.Chmod(sub(d), 0o700)
+	}
+	for _, s := range []string{"", "-wal", "-shm"} {
+		_ = os.Chmod(dbPath()+s, 0o600)
+	}
+	ents, _ := os.ReadDir(sub("tmp")) // left over from a crash: nothing uses these after a restart
+	for _, e := range ents {
+		_ = os.RemoveAll(filepath.Join(sub("tmp"), e.Name()))
+	}
+	if os.Getenv("TMPDIR") == "" || os.Getenv("TMPDIR") == "/tmp" {
+		_ = os.Setenv("TMPDIR", sub("tmp"))
 	}
 }

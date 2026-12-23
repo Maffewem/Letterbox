@@ -87,7 +87,15 @@ func TestShredGuardAndFlow(t *testing.T) {
 		t.Fatalf("shred before checks should 409, got %d %v", code, d)
 	}
 	call(h, "PATCH", p, map[string]any{"verified": true})
-	call(h, "POST", "/api/backup", nil)
+	_, b := call(h, "POST", "/api/backup", nil)
+	if code, _ = call(h, "PATCH", p, map[string]any{"physical": "shredded"}); code != 409 {
+		t.Fatalf("a backup on the same disk must not be enough, got %d", code)
+	}
+	send(h, "HEAD", "/api/backups/"+str(b["name"]), nil)
+	if code, _ = call(h, "PATCH", p, map[string]any{"physical": "shredded"}); code != 409 {
+		t.Fatalf("nothing was downloaded, got %d", code)
+	}
+	send(h, "GET", "/api/backups/"+str(b["name"]), nil)
 	code, d = call(h, "PATCH", p, map[string]any{"physical": "shredded"})
 	if code != 200 || d["physical"] != "shredded" {
 		t.Fatalf("shred after checks: %d %v", code, d)

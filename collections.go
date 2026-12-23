@@ -172,6 +172,10 @@ func (s *Server) deleteCollection(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "Collection not found")
 		return
 	}
+	if uid := uidOf(r); uid != 0 && len(queryMaps(DB, "select 1 from collections where id=? and owner_id=?", c["id"], uid)) == 0 {
+		httpErr(w, 403, "Only the person who made this collection can remove it")
+		return
+	}
 	// Only the grouping goes. Documents in a held batch are released to the library first, never lost.
 	_, _ = DB.Exec("delete from collections where id=?", c["id"])
 	logEventBy(DB, uidOf(r), str(c["name"]), "collection removed", "documents kept")
@@ -304,7 +308,7 @@ func expandZip(zipPath, dir string) (files []string, names []string, skipped []z
 			skipped = append(skipped, zipSkip{f.Name, "could not be read (password-protected?)"})
 			continue
 		}
-		p := filepath.Join(dir, fmt.Sprintf("%d-%s", i, base))
+		p := filepath.Join(dir, fmt.Sprintf("%d%s", i, tidyExt(base)))
 		out, e := os.Create(p)
 		if e != nil {
 			rc.Close()

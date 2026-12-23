@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -138,6 +139,14 @@ func ingestFileStage(src, originalName, source string, owner int64, stage func(s
 	}
 	if st.Size() == 0 {
 		return IngestResult{}, IngestError{"File is empty."}
+	}
+	if f, err := openStored(src); err != nil || f.sealed { // could never be opened again, and would stop every backup
+		if f != nil {
+			f.Close()
+		}
+		return IngestResult{}, IngestError{"This is an encrypted Letterbox file, not a document."}
+	} else {
+		f.Close()
 	}
 	sha, err := fileSHA(src)
 	if err != nil {
@@ -362,7 +371,7 @@ func assessShred(d shredIn, backupTS string) Shred {
 		reasons = append(reasons, "Check every page of the scan is complete and readable, then mark it verified.")
 	}
 	if !steps["backed_up"] {
-		reasons = append(reasons, "Run a backup so this document is safely stored elsewhere.")
+		reasons = append(reasons, "Back up, and keep the copy somewhere other than this server's disk.")
 	}
 	if v, has := steps["cloud_copy"]; has && !v {
 		if cloudStatusFile() != "" {
@@ -555,6 +564,53 @@ type BackupInfo struct {
 	CopiedTo any    `json:"copied_to"`
 }
 
+// A backup on the same disk as the originals is lost with them, so it does not make paper safe to
+// shred. These track the newest backup that is known to be somewhere else: copied to another disk,
+// downloaded in full, or uploaded to the cloud.
+func markSafeBackup(created string) {
+	if created > getSetting(DB, "last_safe_backup") {
+		_ = setSetting(DB, "last_safe_backup", created)
+	}
+}
+
+func safeBackup(q Q) string {
+	safe := getSetting(q, "last_safe_backup")
+	last, done := lastBackup(q), getSetting(q, "last_backup_done")
+	copyDir, mirror := backupCopyDir(), mirrorDir()
+	if copyDir != "" && mirror != "" && cloudStatusFile() != "" && done != "" && cloudLastOK() > done && last > safe {
+		if rel, err := filepath.Rel(mirror, copyDir); err == nil && !strings.HasPrefix(rel, "..") {
+			safe = last // the backup folder is inside what the rclone sidecar uploads
+		}
+	}
+	return safe
+}
+
+// backupTime is when the backup with this file name was started.
+func backupTime(name string) string {
+	m := backupNameRe.FindStringSubmatch(name)
+	if m == nil {
+		return ""
+	}
+	t, err := time.Parse("20060102-150405", m[1])
+	if err != nil {
+		return ""
+	}
+	return t.Format("2006-01-02T15:04:05")
+}
+
+var backupNameRe = regexp.MustCompile(`-backup-(\d{8}-\d{6})\.zip`)
+
+func otherDisk(a, b string) bool {
+	sa, e1 := os.Stat(a)
+	sb, e2 := os.Stat(b)
+	if e1 != nil || e2 != nil {
+		return false
+	}
+	x, ok1 := sa.Sys().(*syscall.Stat_t)
+	y, ok2 := sb.Sys().(*syscall.Stat_t)
+	return ok1 && ok2 && x.Dev != y.Dev
+}
+
 func backupFiles() []string {
 	plain, _ := filepath.Glob(filepath.Join(sub("backups"), "*.zip"))
 	sealed, _ := filepath.Glob(filepath.Join(sub("backups"), "*.zip"+encSuffix))
@@ -669,6 +725,10 @@ func makeBackup() (BackupInfo, error) {
 	}
 	st, _ := os.Stat(target)
 	_ = setSetting(DB, "last_backup", started)
+	_ = setSetting(DB, "last_backup_done", nowStr())
+	if copied != nil && otherDisk(dataDir(), backupCopyDir()) {
+		markSafeBackup(started)
+	}
 	detail := fmt.Sprintf("%d bytes", st.Size())
 	if copied != nil {
 		detail += fmt.Sprintf("; copied to %v", copied)
@@ -728,4 +788,25 @@ func b2i(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// remakeThumbs redraws missing previews. Backups leave them out, so a restored library has none.
+func remakeThumbs() {
+	for _, r := range queryMaps(DB, "select stored_path,thumb_path from documents where coalesce(thumb_path,'')!=''") {
+		out := filepath.Join(dataDir(), str(r["thumb_path"]))
+		if fileExists(out) {
+			continue
+		}
+		p, cleanup, err := plainPath(filepath.Join(dataDir(), str(r["stored_path"])))
+		if err != nil {
+			continue
+		}
+		sub("thumbs")
+		if makeThumbnail(p, out) {
+			if err := seal(out); err != nil {
+				os.Remove(out)
+			}
+		}
+		cleanup()
+	}
 }

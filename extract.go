@@ -57,6 +57,16 @@ var ocrAvailable = func() bool {
 	return err == nil
 }
 
+// capped keeps the first 32 MB of a program's output, so a hostile file cannot fill the memory.
+type capped struct{ bytes.Buffer }
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := 32<<20 - c.Len(); room > 0 {
+		c.Buffer.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}
+
 func run(timeout time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -66,7 +76,10 @@ func run(timeout time.Duration, name string, args ...string) ([]byte, error) {
 	cmd.Env = append(os.Environ(), "OMP_THREAD_LIMIT=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	var stdout capped
+	cmd.Stdout = &stdout
+	err := cmd.Run()
+	out := stdout.Bytes()
 	if err != nil {
 		return out, fmt.Errorf("%s: %v: %s", name, err, strings.TrimSpace(stderr.String()))
 	}
@@ -166,7 +179,7 @@ func ocrPDFPage(path string, page, dpi int) string {
 	}
 	defer os.RemoveAll(dir)
 	base := filepath.Join(dir, "p")
-	if _, err := run(120*time.Second, "pdftoppm", "-r", strconv.Itoa(dpi), "-f", strconv.Itoa(page), "-l", strconv.Itoa(page), "-png", "-singlefile", path, base); err != nil {
+	if _, err := run(120*time.Second, "pdftoppm", "-scale-to", strconv.Itoa(dpi*1169/100), "-f", strconv.Itoa(page), "-l", strconv.Itoa(page), "-png", "-singlefile", path, base); err != nil {
 		return ""
 	}
 	t, _ := ocrFile(base + ".png")
@@ -203,7 +216,7 @@ func makeThumbnail(path, out string) bool {
 	switch {
 	case ext == ".pdf":
 		base := strings.TrimSuffix(out, filepath.Ext(out))
-		if _, err := run(60*time.Second, "pdftoppm", "-r", "43", "-f", "1", "-l", "1", "-png", "-singlefile", path, base); err != nil {
+		if _, err := run(60*time.Second, "pdftoppm", "-scale-to", "503", "-f", "1", "-l", "1", "-png", "-singlefile", path, base); err != nil {
 			return false
 		}
 		return base+".png" == out || os.Rename(base+".png", out) == nil

@@ -403,10 +403,6 @@ func sealLibrary() func() {
 	if !encOn() {
 		return func() {}
 	}
-	ents, _ := os.ReadDir(sub("tmp")) // left over from a crash: nothing uses these after a restart
-	for _, e := range ents {
-		os.RemoveAll(filepath.Join(sub("tmp"), e.Name()))
-	}
 	var files []string
 	for _, d := range []string{"originals", "thumbs"} {
 		_ = filepath.Walk(filepath.Join(dataDir(), d), func(p string, info os.FileInfo, err error) error {

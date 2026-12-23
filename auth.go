@@ -218,6 +218,16 @@ func (l *limiter) fail(key string, after int) {
 	}
 }
 
+// refund takes back one attempt that turned out not to be a wrong guess.
+func (l *limiter) refund(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if a := l.m[key]; a != nil && a.fails > 0 {
+		a.fails--
+		a.until = time.Time{}
+	}
+}
+
 func (l *limiter) ok(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -362,6 +372,9 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		if r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
 			return
+		}
+		if !(r.Method == "POST" && r.URL.Path == "/api/documents") { // uploads have their own, larger limit
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		}
 		if hasAccounts(DB) {
 			u := sessionUser(r)
@@ -554,13 +567,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		tooMany(w, d)
 		return
 	}
+	// Count the attempt before checking it, or a burst of guesses would all be let through together.
+	s.limit.fail(here, lockoutAfter)
+	s.limit.fail(anywhere, lockoutAfter*4)
 	u, hash, found := loadUser(DB, "username=?", name)
 	if !found {
 		hash = dummyHash() // take as long as for a real user, so usernames cannot be probed by timing
 	}
 	fail := func(msg string) {
-		s.limit.fail(here, lockoutAfter)
-		s.limit.fail(anywhere, lockoutAfter*4)
 		logSignin(r, name, "failed")
 		httpErr(w, 401, msg)
 	}
@@ -570,6 +584,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.TOTP {
 		if strings.TrimSpace(in.Code) == "" {
+			s.limit.refund(here) // not reset: that would allow endless guesses at the code
+			s.limit.refund(anywhere)
 			writeJSON(w, 200, map[string]any{"need_code": true})
 			return
 		}
@@ -688,8 +704,8 @@ func (s *Server) confirmPassword(w http.ResponseWriter, me *User, pw string) boo
 		tooMany(w, d)
 		return false
 	}
+	s.limit.fail(key, lockoutAfter)
 	if _, hash, ok := loadUser(DB, "id=?", me.ID); !ok || !checkPassword(hash, pw) {
-		s.limit.fail(key, lockoutAfter)
 		httpErr(w, 403, "Your current password is not right")
 		return false
 	}

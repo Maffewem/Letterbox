@@ -65,6 +65,8 @@ create table if not exists rules(
 create table if not exists settings(key text primary key, value text);
 create table if not exists events(
   id integer primary key, ts text not null, document_id integer, title text, action text, detail text, owner_id integer);
+create index if not exists ix_cd_doc on collection_documents(document_id);
+create index if not exists ix_dt_tag on document_tags(tag_id);
 create index if not exists ix_docs_date on documents(doc_date);
 create index if not exists ix_docs_due on documents(due_date);
 create index if not exists ix_docs_ty on documents(tax_year);

@@ -100,6 +100,7 @@ All settings are environment variables (see `.env.example`).
 | `UKDOCS_MIRROR_DIR` | Write every document as a plain readable file here (e.g. inside OneDrive or iCloud Drive) |
 | `UKDOCS_CLOUD_STATUS_FILE` | Written by the rclone sidecar; makes "ready to shred" wait for the cloud |
 | `UKDOCS_IMAP_*` | Email-in (see below) |
+| `UKDOCS_UPDATE_CHECK` | `0` stops the daily check for a newer version |
 | `UKDOCS_WATCH` | Watch `<data>/consume/` for dropped files (on by default; `0` turns it off) |
 
 Add documents by drag-and-drop, the Upload button, the phone camera, email, or by dropping files in `<data>/consume/`
@@ -284,6 +285,17 @@ Stored files (AES-256), passwords (PBKDF2-SHA-256) and sign-in tokens do not dep
 
 The Home page has **Back up now**. A backup is a consistent snapshot of the database plus all documents, written as a zip to
 `<data>/backups` (and to `UKDOCS_BACKUP_COPY_DIR` if set). It is encrypted if `UKDOCS_KEY` is set, and a plain zip otherwise.
+
+**A backup on the server's own disk is lost with that disk**, so Back up now also downloads a copy to the device you are using,
+and paper is only "ready to shred" once a backup is known to be elsewhere: downloaded in full, copied by
+`UKDOCS_BACKUP_COPY_DIR` to a different disk, or uploaded by the rclone sidecar. Letterbox can't tell whether you keep the
+download, or whether two "different" disks are the same machine. Backups are made when you press the button, not on a schedule.
+
+## Versions
+
+The foot of the Home page shows the version you are running and whether a newer one has been released. Letterbox looks once a day
+at the `VERSION` file in its GitHub repository and sends nothing about you or your documents; `UKDOCS_UPDATE_CHECK=0` turns that
+off. It never updates itself: redeploy to update.
 
 ## Development
 

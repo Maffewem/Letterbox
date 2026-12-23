@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -137,7 +138,7 @@ func docDict(q Q, id, uid int64, full bool) (map[string]any, bool) {
 	d["collections"] = collectionsOf(q, id)
 	d["has_thumb"] = str(row["thumb_path"]) != ""
 	d["retention"] = retentionMap(str(row["doc_type"]), str(row["doc_date"]), str(row["tax_year"]), str(row["added"]))
-	d["shred"] = shredOf(d, lastBackup(q))
+	d["shred"] = shredOf(d, safeBackup(q))
 	if full {
 		d["content"] = row["content"]
 		d["similar"] = similarDocs(q, id, uid)
@@ -217,7 +218,10 @@ func pathID(r *http.Request) (int64, bool) {
 // ---------------------------------------------------------------- upload
 // upload only receives the files. Reading them happens in a background job (see jobs.go);
 // the response carries the job so the browser can follow each file's progress.
+const maxUpload = 3 << 30
+
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	if err := r.ParseMultipartForm(16 << 20); err != nil { // beyond 16MB parts spill to disk
 		httpErr(w, 422, "bad upload: "+err.Error())
 		return
@@ -256,7 +260,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = "file"
 		}
-		p := filepath.Join(dir, fmt.Sprintf("%d-%s", i, filepath.Base(name)))
+		p := filepath.Join(dir, fmt.Sprintf("%d%s", i, tidyExt(name))) // never the sender's own name: it can be too long or odd
 		in, err := h.Open()
 		if err != nil {
 			os.RemoveAll(dir)
@@ -297,6 +301,15 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	j.items = singles
 	j.start()
 	writeJSON(w, 202, j.snapshot())
+}
+
+// tidyExt is the file's extension if Letterbox knows it.
+func tidyExt(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	if ext == ".zip" || supported(ext) {
+		return ext
+	}
+	return ".bin"
 }
 
 func asIngestErr(err error, out *IngestError) bool {
@@ -401,8 +414,8 @@ func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	limit, offset := qInt(r, "limit", 60), qInt(r, "offset", 0)
-	if limit > 500 {
-		httpErr(w, 422, "limit must be <= 500")
+	if limit > 500 || limit < 1 || offset < 0 {
+		httpErr(w, 422, "limit must be 1 to 500")
 		return
 	}
 	sel := "d.*, c.name as corr"
@@ -428,7 +441,7 @@ func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := queryMaps(DB, fmt.Sprintf("select %s from %s %s order by %s limit ? offset ?", sel, frm, where, order), append(append([]any{}, args...), limit, offset)...)
-	lb := lastBackup(DB)
+	lb := safeBackup(DB)
 	tagmap := map[int64][]string{}
 	if len(rows) > 0 {
 		marks := make([]string, len(rows))
@@ -539,6 +552,9 @@ func (s *Server) patchDoc(w http.ResponseWriter, r *http.Request) {
 		var sets []string
 		var args []any
 		set := func(col string, v any) { sets = append(sets, col+"=?"); args = append(args, v) }
+		if msg := badDetails(data); msg != "" {
+			return fail(422, msg)
+		}
 		for _, f := range []string{"title", "doc_type", "reference", "tax_year"} {
 			if has(f) {
 				set(f, emptyToNil(data[f]))
@@ -628,7 +644,7 @@ func (s *Server) patchDoc(w http.ResponseWriter, r *http.Request) {
 						d["verified_at"] = nil
 					}
 				}
-				a := shredOf(d, lastBackup(t))
+				a := shredOf(d, safeBackup(t))
 				if a.Verdict != "ready" && !force {
 					return fail(409, map[string]any{"message": "Not safe to shred yet", "reasons": a.Reasons})
 				}
@@ -842,9 +858,11 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 		"current_tax_year": taxYearFor(time.Now()),
 		"ocr_available":    ocrAvailable(),
 		"last_backup":      lb,
+		"last_safe_backup": emptyToNil(safeBackup(q)),
 		"revisit": map[string]any{"due": n("select count(*) n from "+docs+" where archived=0 and review_on is not null and review_on<=?", time.Now().Format("2006-01-02")),
 			"archived": n("select count(*) n from " + docs + " where archived=1")},
 		"collections": collectionList(q, uid),
+		"version":     versionInfo(),
 		"suggestions": len(collectionSuggestions(q, uid)),
 		"people":      peopleList(q, uid),
 		"held":        one("select count(*) docs from " + docs + " d where " + held("d")),
@@ -889,7 +907,7 @@ func (s *Server) reminders(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) shredList(w http.ResponseWriter, r *http.Request) {
 	verdict := r.URL.Query().Get("verdict")
-	lb := lastBackup(DB)
+	lb := safeBackup(DB)
 	out := []map[string]any{}
 	for _, d := range queryMaps(DB, `select id,title,doc_type,doc_date,tax_year,added,physical,verified_at,mirror_path from `+docsFor(uidOf(r))+` d
 		where physical!='shredded' order by coalesce(doc_date,added) desc limit 2000`) {
@@ -916,7 +934,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		where = fmt.Sprintf(`where exists(select 1 from documents d where d.id=events.document_id and %s)
 			or (events.document_id is null and events.owner_id=%d)`, visibleSQL("d", uid), uid)
 	}
-	writeJSON(w, 200, queryMaps(DB, "select id,ts,document_id,title,action,detail from events "+where+" order by id desc limit ?", qInt(r, "limit", 100)))
+	writeJSON(w, 200, queryMaps(DB, "select id,ts,document_id,title,action,detail from events "+where+" order by id desc limit ?", min(max(qInt(r, "limit", 100), 1), 1000)))
 }
 
 func (s *Server) mirrorSync(w http.ResponseWriter, r *http.Request) {
@@ -949,17 +967,32 @@ func (s *Server) backups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getBackup(w http.ResponseWriter, r *http.Request) {
-	p := filepath.Join(sub("backups"), filepath.Base(r.PathValue("name")))
-	if !fileExists(p) {
+	p := ""
+	for _, f := range backupFiles() { // only ever something that is a backup
+		if filepath.Base(f) == r.PathValue("name") {
+			p = f
+		}
+	}
+	f, err := os.Open(p)
+	if err != nil {
 		httpErr(w, 404, "Not Found")
 		return
 	}
-	w.Header().Set("Content-Type", "application/zip")
-	if strings.HasSuffix(p, encSuffix) {
-		w.Header().Set("Content-Type", "application/octet-stream")
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		httpErr(w, 500, "Could not read this backup")
+		return
 	}
+	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(p)))
-	http.ServeFile(w, r, p)
+	w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
+	if r.Method == http.MethodHead {
+		return
+	}
+	if n, err := io.Copy(w, f); err == nil && n == st.Size() { // it has left this server
+		markSafeBackup(backupTime(filepath.Base(p)))
+	}
 }
 
 func csvSafe(v string) string { // stop spreadsheet formula injection from scanned text
@@ -1165,7 +1198,7 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 	done := 0
 	skipped := []map[string]any{}
 	err := tx(DB, func(t *sql.Tx) error {
-		lb := lastBackup(t)
+		lb := safeBackup(t)
 		for _, i := range ids {
 			rows := queryMaps(t, "select title from documents d where id=? and "+visibleSQL("d", uid), i)
 			if len(rows) == 0 {
@@ -1378,4 +1411,35 @@ func peopleList(q Q, uid int64) []map[string]any {
 		}
 	}
 	return out
+}
+
+// badDetails checks typed-in values before they reach the database (and everyone else's screen).
+func badDetails(data map[string]any) string {
+	for k, most := range map[string]int{"title": 300, "doc_type": 60, "reference": 100, "tax_year": 7, "correspondent": 200, "person": 80, "notes": 20000} {
+		v, has := data[k]
+		if !has || v == nil {
+			if has && k == "title" {
+				return "Give the document a title"
+			}
+			continue
+		}
+		t, ok := v.(string)
+		if !ok || len([]rune(t)) > most {
+			return "That " + strings.ReplaceAll(k, "_", " ") + " is too long or not text"
+		}
+		switch {
+		case k == "title" && strings.TrimSpace(t) == "":
+			return "Give the document a title"
+		case k == "tax_year" && t != "" && !taxYearRe.MatchString(t):
+			return "Write the tax year like 2025/26"
+		case k == "doc_type" && t != "" && !slices.Contains(allTypes, t):
+			return "Unknown document type"
+		}
+	}
+	if v, has := data["amount"]; has && v != nil && v != "" {
+		if f, ok := v.(float64); !ok || f < -1e9 || f > 1e9 {
+			return "The amount must be a number"
+		}
+	}
+	return ""
 }

@@ -355,6 +355,10 @@ func securityHeaders(w http.ResponseWriter, r *http.Request) {
 // openPaths need no sign-in once accounts exist.
 var openPaths = map[string]bool{"/": true, "/healthz": true, "/api/session": true, "/api/login": true, "/api/logout": true}
 
+func isOpen(r *http.Request) bool {
+	return openPaths[r.URL.Path] || iconPaths[r.URL.Path] != ""
+}
+
 // serverPassword checks UKDOCS_PASSWORD, slowing down guessers. It answers the request itself on failure.
 func (s *Server) serverPassword(w http.ResponseWriter, r *http.Request, given string) bool {
 	key := "server|" + clientIP(r)
@@ -383,14 +387,14 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		}
 		if hasAccounts(DB) {
 			u := sessionUser(r)
-			if u == nil && !openPaths[r.URL.Path] {
+			if u == nil && !isOpen(r) {
 				httpErr(w, 401, "Please sign in")
 				return
 			}
 			if u != nil {
 				r = r.WithContext(context.WithValue(r.Context(), userKey{}, u))
 			}
-		} else if password() != "" && !openPaths[r.URL.Path] && !serverSession(r) {
+		} else if password() != "" && !isOpen(r) && !serverSession(r) {
 			// Scripts may still send the server password as a header. No pop-up is ever asked for.
 			_, given, ok := r.BasicAuth()
 			if !ok || !s.serverPassword(w, r, given) {

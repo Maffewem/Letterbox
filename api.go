@@ -170,6 +170,7 @@ func newServer(index []byte) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(index)
 	})
+	iconRoutes(m)
 	s.authRoutes(m)
 	m.HandleFunc("POST /api/documents", s.upload)
 	m.HandleFunc("GET /api/jobs", s.listJobs)

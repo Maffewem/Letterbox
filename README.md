@@ -1,3 +1,5 @@
+<p align="center"><img src="static/icons/icon.svg" alt="" width="96"></p>
+
 # Letterbox
 
 *Where your post ends up.* A self-hosted, paperless-ngx-style document manager built for UK households, with one goal:

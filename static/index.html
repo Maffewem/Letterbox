@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#1d4ed8">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#2f5fd0">
+<meta name="apple-mobile-web-app-title" content="Letterbox">
+<link rel="icon" href="/icons/icon-48.png" sizes="48x48" type="image/png"><link rel="icon" href="/icons/icon.svg" sizes="any" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><link rel="manifest" href="/icons/manifest.webmanifest">
 <title>Letterbox</title>
 <style>
 .hide{display:none!important}
@@ -61,7 +64,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .col{min-width:0}
 header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);display:flex;gap:12px;align-items:center;padding:14px 28px}
 .mlogo{display:none}
-.logo{font-weight:700;font-size:18px;letter-spacing:-.02em}.logo span{color:var(--brand)}
+.logo{font-weight:700;font-size:18px;letter-spacing:-.02em}.logo span{color:var(--brand)}.lm{width:1.4em;height:1.4em;vertical-align:-.36em;margin-right:.45em}
 #nav{display:flex;flex-direction:column;gap:2px}#nav a{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;color:var(--mute);text-decoration:none;cursor:pointer;font-weight:500}
 #nav a:hover{background:var(--chip);color:var(--ink)}#nav a.on{background:var(--chip);color:var(--ink);font-weight:600}#nav a.on .ic{color:var(--brand)}
 #q{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
@@ -162,16 +165,17 @@ main a[href]:not(.btn),#side a[href]:not(.btn){color:var(--brand)}.card,.box,.ba
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></symbol><symbol id="i-docs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></symbol><symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol><symbol id="i-paper" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/><path d="M10 13h4"/></symbol><symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.6-7.9A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/></symbol><symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></symbol><symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-rotl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></symbol><symbol id="i-rotr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></symbol><symbol id="i-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></symbol><symbol id="i-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></symbol><symbol id="i-log" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></symbol><symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol></defs></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="lm" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2f5fd0"/><path d="M15 11h12v30h22v12H19a4 4 0 0 1-4-4z" fill="#fff"/><path d="M32 11h9l8 8v17H32z" fill="#a9c1ff"/><path d="M41 11l8 8h-8z" fill="#fff"/></symbol></svg>
 <div id="gate" class="hide"></div>
 <div class="shell">
-<aside id="rail"><div class="logo">Letter<span>box</span></div>
+<aside id="rail"><div class="logo"><svg class="lm" viewBox="0 0 64 64" aria-hidden="true"><use href="#lm"/></svg>Letter<span>box</span></div>
   <nav id="nav" aria-label="Main">
     <a data-v="home"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Home</a><a data-v="docs"><svg class="ic" aria-hidden="true"><use href="#i-docs"/></svg>Documents</a><a data-v="collections"><svg class="ic" aria-hidden="true"><use href="#i-grid"/></svg>Collections<b id="heldbadge" class="chip warn hide" style="margin-left:auto"></b></a><a data-v="paper"><svg class="ic" aria-hidden="true"><use href="#i-paper"/></svg>Paper</a><a data-v="rules"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg>Rules</a><a data-v="log"><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Activity</a><a data-v="account"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>People &amp; sign-in</a>
   </nav>
   <div class="railbtns"><button class="btn pri" onclick="openScan()"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg> Scan</button><button class="btn" onclick="pick.click()"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg> Upload</button></div>
 </aside>
 <div class="col">
-<header><div class="logo mlogo">Letter<span>box</span></div>
+<header><div class="logo mlogo"><svg class="lm" viewBox="0 0 64 64" aria-hidden="true"><use href="#lm"/></svg>Letter<span>box</span></div>
   <div class="sw"><input id="q" type="search" autocomplete="off" placeholder="Search everything — e.g. “british gas 2025”, “MOT”, “LS6 2QR”"><div id="sug"></div><span id="cmdk">/</span></div>
   <button class="btn" id="acct" aria-label="People and sign-in" onclick="go('account')"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></button>
   <input id="pick" type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.webp,.zip,.heic,.heif">
@@ -264,7 +268,7 @@ const isAdmin=()=>!sess.user||sess.user.admin;
 function showGate(){const g=$('#gate');if(!g.classList.contains('hide'))return;
   fetch('/api/session').then(r=>r.json()).then(x=>{sess=x;if(!x.locked)return;hideDrawer();$('#main').innerHTML='';g.classList.remove('hide');drawGate()})}
 function drawGate(){const g=$('#gate');
-  g.innerHTML=`<form class="card pf" method="post" action="/api/login"><h1>Letterbox</h1><p class="mute" style="margin:0">Sign in to see your documents.</p>
+  g.innerHTML=`<form class="card pf" method="post" action="/api/login"><h1 class="logo"><svg class="lm" viewBox="0 0 64 64" aria-hidden="true"><use href="#lm"/></svg>Letter<span>box</span></h1><p class="mute" style="margin:0">Sign in to see your documents.</p>
     ${sess.accounts?'<label for="g_u">Username</label><input id="g_u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>':''}
     <label for="g_p">Password</label><input id="g_p" name="password" type="password" autocomplete="current-password" required>
     <div id="g_cw" class="hide"><label for="g_c">6-digit code from your authenticator app</label><input id="g_c" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></div>

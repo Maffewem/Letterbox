@@ -253,8 +253,13 @@ func tokenHash(t string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// secureRequest reports whether the browser used HTTPS. With two proxies in a row (Cloudflare, then
+// Caddy) the inner one reports its own plain hop in X-Forwarded-Proto, so Cloudflare's own header and
+// the page address the browser sends with a form count too. A forged header only affects its sender.
 func secureRequest(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") ||
+		strings.Contains(strings.ReplaceAll(r.Header.Get("Cf-Visitor"), " ", ""), `"scheme":"https"`) ||
+		strings.HasPrefix(r.Header.Get("Origin"), "https://")
 }
 
 // sessionKey is what is stored for a token. A server-password session is tied to the password,

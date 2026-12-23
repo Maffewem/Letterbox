@@ -65,6 +65,7 @@ func main() {
 	startMailIn()
 	startUpdateCheck(stop)
 	startBackupSchedule(stop)
+	startCloud(stop)
 
 	addr := env("UKDOCS_ADDR", ":8000")
 	srv := &http.Server{Addr: addr, Handler: newServer(indexHTML), ReadHeaderTimeout: 15 * time.Second}

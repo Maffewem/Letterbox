@@ -211,6 +211,7 @@ func makeBackupLocked() (BackupInfo, error) {
 	}
 	_ = setSetting(DB, "backup_error", info.CopyErr)
 	logEventBy(DB, defaultOwner(DB), name, "backup", detail)
+	kickCloud()
 	return info, nil
 }
 
@@ -552,9 +553,9 @@ func backupStatus() map[string]any {
 	safe := safeBackup(DB)
 	var unsafe int
 	_ = DB.QueryRow("select count(*) from documents where added>?", safe).Scan(&unsafe)
-	auto := copyInCloud() || (backupCopyDir() != "" && getSetting(DB, "backup_copy_disk") == backupCopyDir())
+	auto := cloudOn() || copyInCloud() || (backupCopyDir() != "" && getSetting(DB, "backup_copy_disk") == backupCopyDir())
 	old := safe < time.Now().UTC().Add(-remindAfter).Format(stamp)
-	out := map[string]any{"every": every, "hour": hour, "next": nil, "unsafe": unsafe,
+	out := map[string]any{"every": every, "hour": hour, "next": nil, "unsafe": unsafe, "cloud": cloudStatus(),
 		"error": getSetting(DB, "backup_error"), "remind": !auto && unsafe > 0 && old, "checked": getSetting(DB, "backup_checked")}
 	if every != "off" {
 		out["next"] = lastSlot(time.Now(), every, hour, 1).UTC().Format(stamp)

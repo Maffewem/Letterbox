@@ -200,6 +200,8 @@ func newServer(index []byte) http.Handler {
 	m.HandleFunc("POST /api/backup", s.admin(s.backup))
 	m.HandleFunc("GET /api/backup", s.admin(s.backupPage))
 	m.HandleFunc("PUT /api/backup/schedule", s.admin(s.putSchedule))
+	m.HandleFunc("PUT /api/backup/cloud", s.admin(s.putCloud))
+	m.HandleFunc("DELETE /api/backup/cloud", s.admin(s.deleteCloud))
 	m.HandleFunc("GET /api/backups", s.admin(s.backups))
 	m.HandleFunc("GET /api/backups/{name}", s.admin(s.getBackup))
 	m.HandleFunc("GET /api/export.csv", s.exportCSV)

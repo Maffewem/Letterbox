@@ -204,6 +204,9 @@ Each type shows a suggested minimum retention (e.g. HMRC records ~6 years) – *
 
 ## Cloud copy (for a server with no OneDrive/iCloud client)
 
+This keeps ordinary, readable copies of every document in the cloud. If you only want your backups there, it is much simpler to
+connect the account on the Backups page: see "Backups".
+
 Letterbox writes every document to `./mirror` as an ordinary file (`<tax year or year>/<type>/<date> - <title>.pdf`,
 renamed when you edit details, never deleted by the app). The optional **rclone** container uploads that folder to
 OneDrive (or Google Drive, Dropbox, S3 …) every 5 minutes using `rclone copy`, which never deletes anything in the cloud.
@@ -297,9 +300,14 @@ full. The newest `UKDOCS_BACKUP_KEEP` (7) are kept; each is a full copy, so allo
 * **Another drive or a NAS:** mount it into the container and set `UKDOCS_BACKUP_COPY_DIR` to it, for example a volume
   `/mnt/nas/letterbox:/backup` with `UKDOCS_BACKUP_COPY_DIR=/backup`. The container's user (1000) needs to be able to write there.
   Each copy is read back and compared, and the newest `UKDOCS_BACKUP_COPY_KEEP` (30) are kept. If the drive goes missing you are told.
-* **The cloud:** with the rclone sidecar, `docker-compose.yml` already puts copies where they are uploaded. The sidecar never
+* **OneDrive, Google Drive or Dropbox:** open **Home → Backup** and choose Connect. You sign in on your own computer with one
+  `rclone` command and paste what it prints; there is nothing to add to the container. Each new backup is uploaded, checked and
+  the newest 7 kept (you can change that). Failed uploads are tried again every hour and shown on Home. Set `UKDOCS_KEY` first so
+  that what is uploaded is encrypted. The sign-in is kept in `<data>/rclone.conf`, readable only by Letterbox, and is never
+  included in a backup. To withdraw it, disconnect here and remove rclone from the connected apps in that account.
+* **A readable copy in the cloud:** with the rclone sidecar (see "Cloud copy"), `docker-compose.yml` already puts copies where they are uploaded. The sidecar never
   deletes anything in the cloud, so old backups build up there: a weekly schedule helps, and clear them out now and then.
-* **By hand:** **Back up now** also downloads a copy to the device you are using. Without one of the other two, Home reminds you
+* **By hand:** **Back up now** also downloads a copy to the device you are using. Without one of the others, Home reminds you
   when new documents have gone two weeks without a copy elsewhere.
 
 Paper is only "ready to shred" once a backup is known to be elsewhere by one of those routes. Letterbox can't tell whether you keep

@@ -323,7 +323,7 @@ async function startReview(cid){const r=await api('/api/documents?reviewed=false
 function todayCard(m,rem,rdy){
   const t=m.totals,soon=rem.filter(r=>r.days<=7),acts=[];
   const hd=(m.held||{}).docs||0;if(hd)acts.push({k:'Sort',h:`${hd} imported document${hd==1?'':'s'} waiting to be sorted`,p:'Held in their own group until you have been through them.',b:'Sort them',f:"go('collections')"});
-  const bk=m.backup||{};if(bk.error)acts.push({k:'Backup',h:'The last backup had a problem',p:esc(bk.error),b:'See backups',f:"go('backups')"});
+  const bk=m.backup||{},be=bk.error||(bk.cloud||{}).error;if(be)acts.push({k:'Backup',h:'The last backup had a problem',p:esc(be),b:'See backups',f:"go('backups')"});
   if(t.inbox)acts.push({k:'Check',h:`${t.inbox} document${t.inbox==1?'':'s'} to check`,p:`About ${Math.max(1,Math.round(t.inbox*12/60))} min: one tap each when the details are right.`,b:'Start reviewing',f:'startReview()'});
   if(soon.length)acts.push({k:'Due soon',h:`${soon.length} thing${soon.length==1?'':'s'} due within a week`,p:esc(soon[0].title)+(soon.length>1?` and ${soon.length-1} more`:''),b:'Open it',f:`openDoc(${soon[0].id})`});
   if(m.revisit&&m.revisit.due)acts.push({k:'Revisit',h:`${m.revisit.due} document${m.revisit.due==1?'':'s'} to keep or archive`,p:'You asked to be reminded: still needed, or time to archive?',b:'Have a look',f:"state.f.revisit='due';go('docs')"});
@@ -341,7 +341,8 @@ async function home(){
   const lb=m.last_safe_backup?`<span class="mute small">Last copy kept elsewhere: ${dmyt(m.last_safe_backup)}</span>`:m.last_backup?'<b class="small" style="color:var(--warn)">Only on the server\'s own disk. If that fails, it goes too.</b>':'<b style="color:var(--bad)">No backup yet</b>';
   const store=m.cloud.enabled?`${I('cloud')} Cloud storage: ${m.cloud.waiting?`<b style="color:var(--warn)">${m.cloud.waiting} waiting to upload</b>`:'<b style="color:var(--ok)">everything uploaded</b>'}${m.cloud.last_ok?' · last upload '+dmyt(m.cloud.last_ok):' · no upload has completed yet, check the rclone container'}`
     :m.mirror.enabled?`${I('cloud')} Cloud folder copy: ${m.mirror.pending?`<b style="color:var(--warn)">${m.mirror.pending} waiting</b> <button class="btn" onclick="syncMirror()">Sync now</button>`:'<b style="color:var(--ok)">all documents copied</b>'}${m.mirror.error?` · <span style="color:var(--bad)">${esc(m.mirror.error)}</span>`:''}`
-    :`${I('cloud')} No cloud copy set up yet. The README explains how to mirror into OneDrive or iCloud.`;
+    :m.backup&&m.backup.cloud.on?`${I('cloud')} Backups go to ${esc(m.backup.cloud.provider)}. ${m.backup.cloud.last?'Last upload '+dmyt(m.backup.cloud.last)+'.':''}`
+    :`${I('cloud')} No cloud copy set up yet.${isAdmin()?' <a href="#backups">Connect OneDrive, Google Drive or Dropbox</a>':''}`;
   $('#main').innerHTML=`
   <div class="ph"><div><h1 class="pt">Home</h1><p class="mute">Scan paperwork, check it, then shred the paper.</p></div></div>
   ${todayCard(m,rem,rdy)}
@@ -599,7 +600,9 @@ async function reanalyse(){if(!confirm('Re-run detection? This overwrites title,
 async function syncMirror(){toast('Copying to cloud folder…');try{const r=await api('/api/mirror/sync',{method:'POST'});toast(r.failed?`${r.synced} copied, ${r.failed} failed: ${r.error}`:`${r.synced} documents in your cloud folder`);render()}catch(e){toast(e.message)}}
 async function backupNow(){await doBackup();cur=await api('/api/documents/'+cur.id);drawDoc()}
 /* a backup on the server's own disk is lost with it, so making one also saves a copy to this device */
-async function doBackup(){toast('Backing up…');try{const r=await api('/api/backup',{method:'POST'}),a=document.createElement('a');
+async function doBackup(){toast('Backing up…');try{const r=await api('/api/backup',{method:'POST'}),cl=((state.meta||{}).backup||{}).cloud;
+  if(cl&&cl.on){toast(r.copy_error||'Backed up. Sending it to '+cl.provider+'.');if(!$('#drawer').classList.contains('on'))render();return}
+  const a=document.createElement('a');
   a.href='/api/backups/'+encodeURIComponent(r.name);a.download=r.name;document.body.append(a);a.click();a.remove();toast(r.copy_error||'Saving a copy to this device. Keep it somewhere other than the server.');
   for(let i=0;i<20;i++){await new Promise(f=>setTimeout(f,500));state.meta=await api('/api/meta');if((state.meta.last_safe_backup||'')>=r.created)break}
   if(!$('#drawer').classList.contains('on'))render()}catch(x){toast(x.message)}}
@@ -619,11 +622,34 @@ async function backups(){
     <label for="b_h">At (UK time)</label><select id="b_h">${[...Array(24).keys()].map(h=>`<option value="${h}">${hh(h)}</option>`).join('')}</select>
     <div class="bar"><button class="btn pri" onclick="saveSchedule()">Save</button> <button class="btn" onclick="doBackup()">Back up now</button></div>
     <p class="mute small">${b.next?'Next: '+dmyt(b.next)+'. ':''}${b.last_backup?'Last made: '+dmyt(b.last_backup)+'.':'None made yet.'} Skipped when nothing has changed.</p></div>
-  <div class="card"><h2>Away from the server</h2><p>${where}</p><p class="mute small">${b.last_safe_backup?'Last copy known to be elsewhere: '+dmyt(b.last_safe_backup)+'.':'No copy is known to be elsewhere yet.'} ${b.unsafe?`${b.unsafe} document${b.unsafe==1?' is':'s are'} not in it.`:''}</p>
+  <div class="card"><h2>Away from the server</h2>${b.cloud.on&&!b.copy?'':`<p>${where}</p>`}${cloudBox(b)}<p class="mute small">${b.last_safe_backup?'Last copy known to be elsewhere: '+dmyt(b.last_safe_backup)+'.':'No copy is known to be elsewhere yet.'} ${b.unsafe?`${b.unsafe} document${b.unsafe==1?' is':'s are'} not in it.`:''}</p>
     ${b.encrypted?'<p class="mute small">Backups are encrypted. You need your <code>UKDOCS_KEY</code> to open one, so keep it somewhere other than the server.</p>':''}</div></div>
   <div class="card" style="margin-top:16px"><h2>On the server</h2>${b.files.length?`<table>${b.files.map(f=>`<tr><td>${dmyt(f.created)}</td><td class="mute">${mb(f.size)}</td><td style="text-align:right"><a href="/api/backups/${encodeURIComponent(f.name)}" download="${esc(f.name)}">Download</a></td></tr>`).join('')}</table>`:'<p class="mute">None yet.</p>'}
     <p class="mute small">The newest ${b.keep} are kept, using ${mb(b.files.reduce((a,f)=>a+f.size,0))}.${b.free!=null?' Free space: '+mb(b.free)+'.':''}</p></div>`;
-  $('#b_e').value=b.every;$('#b_h').value=b.hour}
+  $('#b_e').value=b.every;$('#b_h').value=b.hour;if($('#c_p')){$('#c_p').onchange=cloudCmd;cloudCmd()}else cloudWatch(0)}
+/* cloud: the person signs in with rclone on their own computer and pastes what it prints */
+const CMD={onedrive:'rclone authorize "onedrive" "'+btoa('{"access_scopes":"Files.Read Files.ReadWrite offline_access"}').replace(/=+$/,'')+'"',
+  drive:'rclone authorize "drive" "'+btoa('{"scope":"drive.file"}').replace(/=+$/,'')+'"',dropbox:'rclone authorize "dropbox"'};
+const CSCOPE={onedrive:'This lets Letterbox read and write files in your OneDrive.',drive:'This lets Letterbox see only the files it puts there itself.',dropbox:'This lets Letterbox read and write files in your Dropbox.'};
+function cloudCmd(){const p=$('#c_p').value;$('#c_cmd').textContent=CMD[p];$('#c_sc').textContent=CSCOPE[p]}
+const cloudLine=c=>c.uploading?'<span class="chip">Uploading…</span>':c.error?`<span class="chip bad">Problem</span> ${esc(c.error)}`:c.last?`<span class="chip ok">Uploaded</span> ${dmyt(c.last)}`:'<span class="chip">Waiting for the next backup</span>';
+const cloudBox=b=>b.cloud.on?`<p><b>${esc(b.cloud.provider)}</b>, folder “${esc(b.cloud.folder)}”. Each new backup is uploaded and the newest ${b.cloud.keep} are kept.</p><p id="c_s">${cloudLine(b.cloud)}</p>
+    ${b.encrypted?'':'<p class="small" style="color:var(--warn)">These backups are not encrypted, so anyone who gets into that account can read your documents. Set <code>UKDOCS_KEY</code> to encrypt them.</p>'}
+    <div class="bar"><button class="btn" onclick="cloudOff()">Disconnect</button></div>`
+  :`<details><summary><b>Connect OneDrive, Google Drive or Dropbox</b></summary><div class="pf">
+    ${b.encrypted?'':'<p class="small" style="color:var(--warn)">Your backups are not encrypted. Set <code>UKDOCS_KEY</code> first, or anyone who gets into the cloud account can read your documents.</p>'}
+    <label for="c_p">Where</label><select id="c_p"><option value="onedrive">OneDrive</option><option value="drive">Google Drive</option><option value="dropbox">Dropbox</option></select>
+    <p class="small">1. On a computer with a web browser, install <a href="https://rclone.org/downloads/" target="_blank" rel="noopener">rclone</a> (on a Mac: <code>brew install rclone</code>).<br>2. Run this and sign in when the browser opens:</p>
+    <p><code id="c_cmd" style="overflow-wrap:anywhere;user-select:all"></code></p><p class="mute small" id="c_sc"></p>
+    <label for="c_t">3. Paste what it prints</label><textarea id="c_t" rows="3" autocomplete="off" spellcheck="false" autocapitalize="none"></textarea>
+    <p class="mute small">This is a key to your cloud storage. Paste it here and nowhere else.</p>
+    <label for="c_f">Folder</label><input id="c_f" value="Letterbox backups"><label for="c_k">How many backups to keep there</label><input id="c_k" type="number" min="1" max="365" value="7">
+    <div class="bar"><button class="btn pri" id="c_go" onclick="cloudConnect(${b.encrypted})">Connect</button></div></div></details>`;
+async function cloudConnect(enc){if(!enc&&!confirm('Backups are not encrypted, so your documents would be readable by anyone who gets into that account. Connect anyway?'))return;
+  const g=$('#c_go');g.disabled=true;g.textContent='Checking…';
+  if(await post('/api/backup/cloud',{provider:$('#c_p').value,token:$('#c_t').value,folder:$('#c_f').value,keep:+$('#c_k').value},'PUT')){toast('Connected');render()}else{g.disabled=false;g.textContent='Connect'}}
+async function cloudOff(){if(!confirm('Stop uploading backups? The ones already there stay. Also remove rclone from the connected apps in that account.'))return;if(await post('/api/backup/cloud',undefined,'DELETE'))render()}
+async function cloudWatch(n){await new Promise(f=>setTimeout(f,n<5?2000:10000));if(state.v!=='backups'||!$('#c_s'))return;const el=$('#c_s');try{const m=await api('/api/meta');if($('#c_s')!==el)return;state.meta=m;el.innerHTML=cloudLine(m.backup.cloud);if(n<5||m.backup.cloud.uploading)cloudWatch(n+1)}catch{}}
 async function saveSchedule(){if(await post('/api/backup/schedule',{every:$('#b_e').value,hour:+$('#b_h').value},'PUT')){toast('Schedule saved');state.meta=await api('/api/meta');backups()}}
 async function shred(){
   if(!confirm('Only confirm once the paper has actually been destroyed. This is written to the activity log.'))return;

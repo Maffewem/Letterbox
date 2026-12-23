@@ -13,6 +13,7 @@ services:
       UKDOCS_KEY: ${UKDOCS_KEY:-}          # encrypts stored files and backups; see README "Encryption"
       UKDOCS_OCR_LANG: ${UKDOCS_OCR_LANG:-eng}
       UKDOCS_BACKUP_KEEP: ${UKDOCS_BACKUP_KEEP:-7}
+      UKDOCS_BACKUP_COPY_KEEP: ${UKDOCS_BACKUP_COPY_KEEP:-30}
       # Email-in (optional): forward bills to a dedicated mailbox. Leave UKDOCS_IMAP_HOST empty to switch off.
       UKDOCS_IMAP_HOST: ${UKDOCS_IMAP_HOST:-}
       UKDOCS_IMAP_USER: ${UKDOCS_IMAP_USER:-}

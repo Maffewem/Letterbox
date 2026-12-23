@@ -58,6 +58,15 @@ func backupKeep() int {
 	return n
 }
 
+// backupCopyKeep: the second copy usually has more room, and is the one that has to go back further.
+func backupCopyKeep() int {
+	n, err := strconv.Atoi(env("UKDOCS_BACKUP_COPY_KEEP", "30"))
+	if err != nil || n < 1 {
+		return 30
+	}
+	return n
+}
+
 func imapHost() string     { return os.Getenv("UKDOCS_IMAP_HOST") }
 func imapUser() string     { return os.Getenv("UKDOCS_IMAP_USER") }
 func imapPassword() string { return os.Getenv("UKDOCS_IMAP_PASSWORD") }

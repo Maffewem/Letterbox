@@ -198,6 +198,8 @@ func newServer(index []byte) http.Handler {
 	m.HandleFunc("GET /api/events", s.events)
 	m.HandleFunc("POST /api/mirror/sync", s.admin(s.mirrorSync))
 	m.HandleFunc("POST /api/backup", s.admin(s.backup))
+	m.HandleFunc("GET /api/backup", s.admin(s.backupPage))
+	m.HandleFunc("PUT /api/backup/schedule", s.admin(s.putSchedule))
 	m.HandleFunc("GET /api/backups", s.admin(s.backups))
 	m.HandleFunc("GET /api/backups/{name}", s.admin(s.getBackup))
 	m.HandleFunc("GET /api/export.csv", s.exportCSV)
@@ -849,7 +851,12 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 	if b := lastBackup(q); b != "" {
 		lb = b
 	}
+	var bs any
+	if userOf(r) == nil || userOf(r).Admin {
+		bs = backupStatus()
+	}
 	writeJSON(w, 200, map[string]any{
+		"backup":           bs,
 		"types":            queryMaps(q, "select doc_type name, count(*) n from "+docs+" group by doc_type order by n desc"),
 		"correspondents":   queryMaps(q, "select c.name, count(*) n from "+docs+" d join correspondents c on c.id=d.correspondent_id group by c.id order by n desc, c.name"),
 		"tags":             queryMaps(q, "select t.name, count(*) n from tags t join document_tags x on x.tag_id=t.id join "+docs+" d on d.id=x.document_id group by t.id order by n desc, t.name"),
@@ -952,6 +959,44 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, b)
+}
+
+func (s *Server) backupPage(w http.ResponseWriter, r *http.Request) {
+	out := backupStatus()
+	out["last_backup"], out["last_safe_backup"] = emptyToNil(lastBackup(DB)), emptyToNil(safeBackup(DB))
+	out["copy"] = copyState()
+	out["copy_dir"], out["keep"], out["copy_keep"], out["encrypted"] = backupCopyDir(), backupKeep(), backupCopyKeep(), encOn()
+	if free, err := freeSpace(sub("backups")); err == nil {
+		out["free"] = free
+	}
+	files := []map[string]any{}
+	for _, f := range backupFiles() {
+		if st, err := os.Stat(f); err == nil {
+			files = append(files, map[string]any{"name": filepath.Base(f), "size": st.Size(), "created": backupTime(filepath.Base(f))})
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i]["created"].(string) > files[j]["created"].(string) })
+	out["files"] = files
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) putSchedule(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Every string `json:"every"`
+		Hour  *int   `json:"hour"`
+	}
+	if !readJSON(w, r, &b) {
+		return
+	}
+	if b.Hour == nil {
+		_, h := backupSchedule()
+		b.Hour = &h
+	}
+	if err := setBackupSchedule(b.Every, *b.Hour); err != nil {
+		httpErr(w, 422, err.Error())
+		return
+	}
+	writeJSON(w, 200, backupStatus())
 }
 
 func (s *Server) backups(w http.ResponseWriter, r *http.Request) {

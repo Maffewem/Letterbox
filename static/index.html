@@ -216,7 +216,7 @@ const state={v:'home',f:{type:'',correspondent:'',tag:'',tax_year:'',reviewed:''
 let queue=[];
 
 /* ---------- navigation ---------- */
-const VIEWS=['home','docs','collections','paper','rules','log','account'];
+const VIEWS=['home','docs','collections','paper','rules','log','account','backups'];
 document.querySelectorAll('#nav a[data-v],#tabs a[data-v]').forEach(a=>a.onclick=()=>{if(a.dataset.v==='docs')state.f.collection='';go(a.dataset.v)});
 function mark(v){document.querySelectorAll('#nav a,#tabs a[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===v))}
 function go(v){if(location.hash!=='#'+v)history.pushState(null,'','#'+v);route()}
@@ -256,7 +256,7 @@ $('#q').onkeydown=e=>{const items=[...sug.querySelectorAll('a')],cur=sug.querySe
   else if(e.key==='Enter'){if(cur)sug.onmousedown({preventDefault(){},target:cur});else{addRecent(e.target.value);sugHide();clearTimeout(qt);state.q=e.target.value;go('docs')}}
   else if(e.key==='Escape')sugHide()};
 async function render(){state.meta=await api('/api/meta');const hb=$('#heldbadge');if(hb){const h=(state.meta.held||{}).docs||0;hb.textContent=h;hb.classList.toggle('hide',!h)}
-  ({home,docs,collections,paper,rules,log,account}[state.v])();scrollTo(0,0)}
+  ({home,docs,collections,paper,rules,log,account,backups}[state.v])();scrollTo(0,0)}
 
 /* ---------- sign-in, people and accounts ---------- */
 let sess={accounts:false,locked:false,user:null};
@@ -323,12 +323,14 @@ async function startReview(cid){const r=await api('/api/documents?reviewed=false
 function todayCard(m,rem,rdy){
   const t=m.totals,soon=rem.filter(r=>r.days<=7),acts=[];
   const hd=(m.held||{}).docs||0;if(hd)acts.push({k:'Sort',h:`${hd} imported document${hd==1?'':'s'} waiting to be sorted`,p:'Held in their own group until you have been through them.',b:'Sort them',f:"go('collections')"});
+  const bk=m.backup||{};if(bk.error)acts.push({k:'Backup',h:'The last backup had a problem',p:esc(bk.error),b:'See backups',f:"go('backups')"});
   if(t.inbox)acts.push({k:'Check',h:`${t.inbox} document${t.inbox==1?'':'s'} to check`,p:`About ${Math.max(1,Math.round(t.inbox*12/60))} min: one tap each when the details are right.`,b:'Start reviewing',f:'startReview()'});
   if(soon.length)acts.push({k:'Due soon',h:`${soon.length} thing${soon.length==1?'':'s'} due within a week`,p:esc(soon[0].title)+(soon.length>1?` and ${soon.length-1} more`:''),b:'Open it',f:`openDoc(${soon[0].id})`});
   if(m.revisit&&m.revisit.due)acts.push({k:'Revisit',h:`${m.revisit.due} document${m.revisit.due==1?'':'s'} to keep or archive`,p:'You asked to be reminded: still needed, or time to archive?',b:'Have a look',f:"state.f.revisit='due';go('docs')"});
   if(rdy.length)acts.push({k:'Shred day',h:`${rdy.length} paper${rdy.length==1?'':'s'} ready to shred`,p:'Scanned, checked and backed up.',b:'See the list',f:"go('paper')"});
   if(m.suggestions)acts.push({k:'Group',h:`${m.suggestions} collection suggestion${m.suggestions==1?'':'s'}`,p:'Documents that look like they belong together.',b:'Take a look',f:"go('collections')"});
   if(t.docs&&isAdmin()&&!m.last_safe_backup)acts.push({k:'Safety',h:'No backup away from the server',p:'Make one before you shred anything.',b:'Back up now',f:"runAct('backup')"});
+  else if(bk.remind)acts.push({k:'Safety',h:`${bk.unsafe} document${bk.unsafe==1?' is':'s are'} only on the server`,p:'It has been over two weeks since a backup was saved anywhere else.',b:'Save a copy',f:"runAct('backup')"});
   if(!t.docs)acts.push({k:'Start',h:'Scan your first letter',p:'Hold it flat; the box turns green when the whole page is in view.',b:'Open camera',f:'openScan()'});
   if(!acts.length)return `<div class="today clear"><div class="tl"><div class="k">Today</div><h2>All clear</h2><p>Nothing needs your attention. ${t.shredded||0} paper${t.shredded==1?'':'s'} destroyed so far.</p></div></div>`;
   const a=acts[0];return `<div class="today"><div class="tl"><div class="k">Today · ${esc(a.k)}</div><h2>${a.h}</h2><p>${a.p}</p></div><button class="btn big" style="flex:0 0 auto" onclick="${a.f}">${a.b}</button>
@@ -353,7 +355,7 @@ async function home(){
   <div class="stats">
     <button class="stat" onclick="state.f.reviewed='false';go('docs')"><span class="mute small">To review</span><span class="big">${t.inbox||0}</span><span class="mute small">${t.inbox?'Tap to check what was filled in':'All caught up'}</span></button>
     <button class="stat" onclick="go('paper')"><span class="mute small">Paper still at home</span><span class="big">${t.paper_left||0}</span><span class="mute small">${t.shredded||0} destroyed so far</span></button>
-    <div class="stat static" ${isAdmin()?'':'hidden'}><span class="mute small">Backup</span><span style="font-size:18px;font-weight:600;margin:4px 0">${m.last_safe_backup?'Backed up':'Not safely backed up'}</span>${lb}<span><button class="btn pri" id="bk">Back up now</button> <span class="small mute" id="bkm"></span></span></div>
+    <div class="stat static" ${isAdmin()?'':'hidden'}><span class="mute small">Backup</span><span style="font-size:18px;font-weight:600;margin:4px 0">${m.last_safe_backup?'Backed up':'Not safely backed up'}</span>${lb}<span><button class="btn pri" id="bk">Back up now</button> <span class="small mute" id="bkm"></span></span><a class="small" href="#backups" style="margin-top:6px">${m.backup?m.backup.every==='off'?'Schedule is off':(m.backup.every==='daily'?'Every day':'Every Sunday')+' at '+hh(m.backup.hour):'Backups'}</a></div>
   </div>
   <div class="grid g2">
     <div class="card"><h2>Coming up</h2>${rem.length?`<table>${rem.map(r=>`<tr class="row" onclick="openDoc(${r.id})"><td>${dmy(r.due_date)}<br><span class="chip ${r.days<0?'bad':r.days<=14?'warn':''}">${r.days<0?-r.days+' days ago':r.days===0?'today':r.days>60?'in '+Math.round(r.days/30)+' months':'in '+r.days+' days'}</span></td><td>${r.expiry?'<span class="mute small">Expires</span><br>':''}${esc(r.title)}${r.amount?'<br><span class="mute small">'+gbp(r.amount)+'</span>':''}</td></tr>`).join('')}</table>`:'<p class="mute">Nothing due in the next 90 days. Dates after words like “expires” or “payment due” are picked up automatically.</p>'}</div>
@@ -597,10 +599,32 @@ async function reanalyse(){if(!confirm('Re-run detection? This overwrites title,
 async function syncMirror(){toast('Copying to cloud folder…');try{const r=await api('/api/mirror/sync',{method:'POST'});toast(r.failed?`${r.synced} copied, ${r.failed} failed: ${r.error}`:`${r.synced} documents in your cloud folder`);render()}catch(e){toast(e.message)}}
 async function backupNow(){await doBackup();cur=await api('/api/documents/'+cur.id);drawDoc()}
 /* a backup on the server's own disk is lost with it, so making one also saves a copy to this device */
-async function doBackup(){toast('Backing up…');try{const r=await api('/api/backup',{method:'POST'}),before=(await api('/api/meta')).last_safe_backup,a=document.createElement('a');
-  a.href='/api/backups/'+encodeURIComponent(r.name);a.download=r.name;document.body.append(a);a.click();a.remove();toast('Saving a copy to this device. Keep it somewhere other than the server.');
-  for(let i=0;i<20;i++){await new Promise(f=>setTimeout(f,500));state.meta=await api('/api/meta');if(state.meta.last_safe_backup!==before)break}
+async function doBackup(){toast('Backing up…');try{const r=await api('/api/backup',{method:'POST'}),a=document.createElement('a');
+  a.href='/api/backups/'+encodeURIComponent(r.name);a.download=r.name;document.body.append(a);a.click();a.remove();toast(r.copy_error||'Saving a copy to this device. Keep it somewhere other than the server.');
+  for(let i=0;i<20;i++){await new Promise(f=>setTimeout(f,500));state.meta=await api('/api/meta');if((state.meta.last_safe_backup||'')>=r.created)break}
   if(!$('#drawer').classList.contains('on'))render()}catch(x){toast(x.message)}}
+const hh=h=>String(h).padStart(2,'0')+':00';
+const mb=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?Math.round(n/1e6)+' MB':Math.max(1,Math.round(n/1e3))+' KB';
+async function backups(){
+  if(!isAdmin()){$('#main').innerHTML='<h1 class="pt">Backups</h1><p class="mute">Only an administrator can see backups.</p>';return}
+  const b=await api('/api/backup'),dir=`<code>${esc(b.copy_dir)}</code>`;
+  const where={disk:`<span class="chip ok">Automatic</span> Each backup is also copied to ${dir}, on a different disk. The newest ${b.copy_keep} are kept there.`,
+    cloud:'<span class="chip ok">Automatic</span> Each backup is also uploaded to your cloud storage. Old ones are not removed from there.',
+    same:`<span class="chip warn">Same disk</span> Backups are copied to ${dir}, but that is on the same disk as your documents, so it does not protect them if the disk fails.`,
+    missing:`<span class="chip bad">Not connected</span> The drive at ${dir} is not connected, so backups are not leaving the server.`,
+    '':'<span class="chip warn">Not automatic</span> Scheduled backups stay on the server. They help if something is deleted by mistake, but not if the disk fails. Download one now and then, or set <code>UKDOCS_BACKUP_COPY_DIR</code> to a folder on another drive or a NAS.'}[b.copy];
+  $('#main').innerHTML=`<h1 class="pt">Backups</h1>${b.error?`<div class="banner">${esc(b.error)}. It will be tried again within the hour if a schedule is on.</div>`:''}
+  <div class="grid g2"><div class="card pf"><h2>Schedule</h2>
+    <label for="b_e">Back up</label><select id="b_e"><option value="daily">Every day</option><option value="weekly">Every Sunday</option><option value="off">Only when I press the button</option></select>
+    <label for="b_h">At (UK time)</label><select id="b_h">${[...Array(24).keys()].map(h=>`<option value="${h}">${hh(h)}</option>`).join('')}</select>
+    <div class="bar"><button class="btn pri" onclick="saveSchedule()">Save</button> <button class="btn" onclick="doBackup()">Back up now</button></div>
+    <p class="mute small">${b.next?'Next: '+dmyt(b.next)+'. ':''}${b.last_backup?'Last made: '+dmyt(b.last_backup)+'.':'None made yet.'} Skipped when nothing has changed.</p></div>
+  <div class="card"><h2>Away from the server</h2><p>${where}</p><p class="mute small">${b.last_safe_backup?'Last copy known to be elsewhere: '+dmyt(b.last_safe_backup)+'.':'No copy is known to be elsewhere yet.'} ${b.unsafe?`${b.unsafe} document${b.unsafe==1?' is':'s are'} not in it.`:''}</p>
+    ${b.encrypted?'<p class="mute small">Backups are encrypted. You need your <code>UKDOCS_KEY</code> to open one, so keep it somewhere other than the server.</p>':''}</div></div>
+  <div class="card" style="margin-top:16px"><h2>On the server</h2>${b.files.length?`<table>${b.files.map(f=>`<tr><td>${dmyt(f.created)}</td><td class="mute">${mb(f.size)}</td><td style="text-align:right"><a href="/api/backups/${encodeURIComponent(f.name)}" download="${esc(f.name)}">Download</a></td></tr>`).join('')}</table>`:'<p class="mute">None yet.</p>'}
+    <p class="mute small">The newest ${b.keep} are kept, using ${mb(b.files.reduce((a,f)=>a+f.size,0))}.${b.free!=null?' Free space: '+mb(b.free)+'.':''}</p></div>`;
+  $('#b_e').value=b.every;$('#b_h').value=b.hour}
+async function saveSchedule(){if(await post('/api/backup/schedule',{every:$('#b_e').value,hour:+$('#b_h').value},'PUT')){toast('Schedule saved');state.meta=await api('/api/meta');backups()}}
 async function shred(){
   if(!confirm('Only confirm once the paper has actually been destroyed. This is written to the activity log.'))return;
   try{cur=await api('/api/documents/'+cur.id,{method:'PATCH',json:{physical:'shredded'}});drawDoc();toast('Recorded. Shred it securely (cross-cut) — the digital copy is now the record.')}catch(e){toast(e.message+(e.detail&&e.detail.reasons?': '+e.detail.reasons.join(' '):''))}}

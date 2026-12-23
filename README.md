@@ -96,7 +96,8 @@ All settings are environment variables (see `.env.example`).
 | `UKDOCS_TLS_PQ_ONLY` | `1` refuses browsers without post-quantum key exchange |
 | `UKDOCS_ADDR` | Listen address, default `:8000`. Put it behind HTTPS (Tailscale, Caddy, a tunnel) before exposing it beyond your home. |
 | `UKDOCS_OCR_LANG` | Tesseract language (default `eng`; `eng+cym` for Welsh) |
-| `UKDOCS_BACKUP_COPY_DIR` / `UKDOCS_BACKUP_KEEP` | Also copy each backup zip here (a NAS, say); how many to keep (default 7) |
+| `UKDOCS_BACKUP_KEEP` | How many backups to keep on the server (default 7) |
+| `UKDOCS_BACKUP_COPY_DIR` / `UKDOCS_BACKUP_COPY_KEEP` | Also copy each backup here (another drive, a NAS); how many to keep there (default 30) |
 | `UKDOCS_MIRROR_DIR` | Write every document as a plain readable file here (e.g. inside OneDrive or iCloud Drive) |
 | `UKDOCS_CLOUD_STATUS_FILE` | Written by the rclone sidecar; makes "ready to shred" wait for the cloud |
 | `UKDOCS_IMAP_*` | Email-in (see below) |
@@ -283,13 +284,29 @@ Stored files (AES-256), passwords (PBKDF2-SHA-256) and sign-in tokens do not dep
 
 ## Backups
 
-The Home page has **Back up now**. A backup is a consistent snapshot of the database plus all documents, written as a zip to
-`<data>/backups` (and to `UKDOCS_BACKUP_COPY_DIR` if set). It is encrypted if `UKDOCS_KEY` is set, and a plain zip otherwise.
+A backup is a consistent snapshot of the database plus all documents, written as a zip to `<data>/backups`. It is encrypted if
+`UKDOCS_KEY` is set, and a plain zip otherwise. Previews are left out and redrawn after a restore.
 
-**A backup on the server's own disk is lost with that disk**, so Back up now also downloads a copy to the device you are using,
-and paper is only "ready to shred" once a backup is known to be elsewhere: downloaded in full, copied by
-`UKDOCS_BACKUP_COPY_DIR` to a different disk, or uploaded by the rclone sidecar. Letterbox can't tell whether you keep the
-download, or whether two "different" disks are the same machine. Backups are made when you press the button, not on a schedule.
+**On a schedule.** Letterbox backs up every day at 03:00 UK time. Change that to weekly, another hour or off under
+**Home → Backup** (administrators only). One missed while the server was off is made when it comes back, one that fails is
+tried again every hour and shown on Home, and nothing is made when nothing has changed. It refuses to start if the disk is too
+full. The newest `UKDOCS_BACKUP_KEEP` (7) are kept; each is a full copy, so allow for that much space.
+
+**A backup on the server's own disk is lost with that disk.** Get copies off it in one of these ways:
+
+* **Another drive or a NAS:** mount it into the container and set `UKDOCS_BACKUP_COPY_DIR` to it, for example a volume
+  `/mnt/nas/letterbox:/backup` with `UKDOCS_BACKUP_COPY_DIR=/backup`. The container's user (1000) needs to be able to write there.
+  Each copy is read back and compared, and the newest `UKDOCS_BACKUP_COPY_KEEP` (30) are kept. If the drive goes missing you are told.
+* **The cloud:** with the rclone sidecar, `docker-compose.yml` already puts copies where they are uploaded. The sidecar never
+  deletes anything in the cloud, so old backups build up there: a weekly schedule helps, and clear them out now and then.
+* **By hand:** **Back up now** also downloads a copy to the device you are using. Without one of the other two, Home reminds you
+  when new documents have gone two weeks without a copy elsewhere.
+
+Paper is only "ready to shred" once a backup is known to be elsewhere by one of those routes. Letterbox can't tell whether you keep
+the download, or whether two "different" disks are the same machine.
+
+**To restore:** stop Letterbox, decrypt the backup if its name ends in `.enc` (`letterbox decrypt <in> <out>` with the same
+`UKDOCS_KEY`), unzip it into an empty data folder owned by user 1000, and start Letterbox on that folder.
 
 ## Versions
 

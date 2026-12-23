@@ -1,7 +1,6 @@
 package main
 
 import (
-	"archive/zip"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -12,10 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -554,187 +551,6 @@ func mirrorSyncAll() SyncResult {
 		e = last
 	}
 	return SyncResult{done, failed, e}
-}
-
-// ---------------------------------------------------------------- backup
-type BackupInfo struct {
-	Name     string `json:"name"`
-	Size     int64  `json:"size"`
-	Created  string `json:"created"`
-	CopiedTo any    `json:"copied_to"`
-}
-
-// A backup on the same disk as the originals is lost with them, so it does not make paper safe to
-// shred. These track the newest backup that is known to be somewhere else: copied to another disk,
-// downloaded in full, or uploaded to the cloud.
-func markSafeBackup(created string) {
-	if created > getSetting(DB, "last_safe_backup") {
-		_ = setSetting(DB, "last_safe_backup", created)
-	}
-}
-
-func safeBackup(q Q) string {
-	safe := getSetting(q, "last_safe_backup")
-	last, done := lastBackup(q), getSetting(q, "last_backup_done")
-	copyDir, mirror := backupCopyDir(), mirrorDir()
-	if copyDir != "" && mirror != "" && cloudStatusFile() != "" && done != "" && cloudLastOK() > done && last > safe {
-		if rel, err := filepath.Rel(mirror, copyDir); err == nil && !strings.HasPrefix(rel, "..") {
-			safe = last // the backup folder is inside what the rclone sidecar uploads
-		}
-	}
-	return safe
-}
-
-// backupTime is when the backup with this file name was started.
-func backupTime(name string) string {
-	m := backupNameRe.FindStringSubmatch(name)
-	if m == nil {
-		return ""
-	}
-	t, err := time.Parse("20060102-150405", m[1])
-	if err != nil {
-		return ""
-	}
-	return t.Format("2006-01-02T15:04:05")
-}
-
-var backupNameRe = regexp.MustCompile(`-backup-(\d{8}-\d{6})\.zip`)
-
-func otherDisk(a, b string) bool {
-	sa, e1 := os.Stat(a)
-	sb, e2 := os.Stat(b)
-	if e1 != nil || e2 != nil {
-		return false
-	}
-	x, ok1 := sa.Sys().(*syscall.Stat_t)
-	y, ok2 := sb.Sys().(*syscall.Stat_t)
-	return ok1 && ok2 && x.Dev != y.Dev
-}
-
-func backupFiles() []string {
-	plain, _ := filepath.Glob(filepath.Join(sub("backups"), "*.zip"))
-	sealed, _ := filepath.Glob(filepath.Join(sub("backups"), "*.zip"+encSuffix))
-	return append(plain, sealed...)
-}
-
-func makeBackup() (BackupInfo, error) {
-	started := nowStr()
-	outDir := sub("backups")
-	name := fmt.Sprintf("letterbox-backup-%s.zip", time.Now().UTC().Format("20060102-150405"))
-	if encOn() {
-		name += encSuffix
-	}
-	target := filepath.Join(outDir, name)
-
-	snapDir, err := os.MkdirTemp("", "snap")
-	if err != nil {
-		return BackupInfo{}, err
-	}
-	defer os.RemoveAll(snapDir)
-	snap := filepath.Join(snapDir, "ukdocs.sqlite3")
-	if _, err := DB.Exec("vacuum into ?", snap); err != nil { // consistent snapshot, safe while the app runs
-		return BackupInfo{}, err
-	}
-	part := strings.TrimSuffix(strings.TrimSuffix(target, encSuffix), ".zip") + ".part"
-	zf, err := os.Create(part)
-	if err != nil {
-		return BackupInfo{}, err
-	}
-	defer os.Remove(part)
-	defer zf.Close()
-	var sink io.WriteCloser = zf
-	if encOn() { // the whole zip is encrypted, database included
-		if sink, err = newEncWriter(zf); err != nil {
-			return BackupInfo{}, err
-		}
-	}
-	zw := zip.NewWriter(sink)
-	add := func(path, nameInZip string, deflate bool) error {
-		m := zip.Store
-		if deflate {
-			m = zip.Deflate
-		}
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: nameInZip, Method: m})
-		if err != nil {
-			return err
-		}
-		f, err := openStored(path)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		_, err = io.Copy(w, f)
-		return err
-	}
-	if err := add(snap, "ukdocs.sqlite3", true); err != nil {
-		return BackupInfo{}, err
-	}
-	root := dataDir()
-	if err := filepath.Walk(filepath.Join(root, "originals"), func(p string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() || strings.HasSuffix(p, ".sealing") {
-			return nil
-		}
-		rel, _ := filepath.Rel(root, p)
-		ext := strings.ToLower(filepath.Ext(p)) // PDFs/JPEGs are already compressed: store, don't burn CPU
-		return add(p, filepath.ToSlash(rel), ext == ".txt" || ext == ".tif" || ext == ".tiff" || ext == ".bmp")
-	}); err != nil { // paper is shredded on the strength of this: an incomplete backup is not a backup
-		return BackupInfo{}, err
-	}
-	if err := zw.Close(); err != nil {
-		return BackupInfo{}, err
-	}
-	if encOn() {
-		if err := sink.Close(); err != nil {
-			return BackupInfo{}, err
-		}
-	}
-	if err := zf.Close(); err != nil {
-		return BackupInfo{}, err
-	}
-	if encOn() { // prove it opens again before relying on it
-		f, err := openStored(part)
-		if err != nil {
-			return BackupInfo{}, err
-		}
-		_, err = io.Copy(io.Discard, f)
-		f.Close()
-		if err != nil {
-			return BackupInfo{}, err
-		}
-	}
-	if err := os.Rename(part, target); err != nil { // atomic: never leave a half-written .zip that looks valid
-		return BackupInfo{}, err
-	}
-	old := backupFiles()
-	sort.Sort(sort.Reverse(sort.StringSlice(old)))
-	if keep := backupKeep(); len(old) > keep {
-		for _, o := range old[keep:] {
-			os.Remove(o)
-		}
-	}
-	var copied any
-	if cd := backupCopyDir(); cd != "" {
-		if err := os.MkdirAll(cd, 0o755); err != nil {
-			return BackupInfo{}, err
-		}
-		dst := filepath.Join(cd, name)
-		if err := copyFile(target, dst); err != nil {
-			return BackupInfo{}, err
-		}
-		copied = dst
-	}
-	st, _ := os.Stat(target)
-	_ = setSetting(DB, "last_backup", started)
-	_ = setSetting(DB, "last_backup_done", nowStr())
-	if copied != nil && otherDisk(dataDir(), backupCopyDir()) {
-		markSafeBackup(started)
-	}
-	detail := fmt.Sprintf("%d bytes", st.Size())
-	if copied != nil {
-		detail += fmt.Sprintf("; copied to %v", copied)
-	}
-	logEventBy(DB, defaultOwner(DB), name, "backup", detail)
-	return BackupInfo{name, st.Size(), started, copied}, nil
 }
 
 // ---------------------------------------------------------------- consume watcher

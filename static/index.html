@@ -50,7 +50,8 @@
 .tray .pg{border:1px solid var(--line);border-radius:10px;padding:6px;background:var(--bg)}
 .tray .pg .im{height:150px;display:flex;align-items:center;justify-content:center;background:var(--chip);border-radius:6px;overflow:hidden}.tray .pg img{max-width:100%;max-height:100%}
 .tray .pg .ctl{display:flex;justify-content:space-between;gap:2px;margin-top:6px}.tray .pg .ctl .btn{min-height:34px;min-width:0;padding:4px 0;flex:1}
-.tray .pg .ctl .btn .ic{margin:0}.tray .cap{font-size:12px;margin-top:4px}.tray .adj{width:100%;min-height:34px;padding:4px;margin-top:4px;font-size:13px}
+.tray .pg .ctl .btn .ic{margin:0}.tray .cap{font-size:12px;margin-top:4px}.tray .im{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab}.tray .im img{pointer-events:none}.tray .lift{position:relative;z-index:3;opacity:.9;box-shadow:0 8px 24px #0006}.tray .over{outline:3px solid var(--brand)}
+.tray .adj{width:100%;min-height:34px;padding:4px;margin-top:4px;font-size:13px}
 #edwrap{text-align:center;padding:14px}#edimg{position:relative;display:inline-block;touch-action:none;user-select:none;-webkit-user-select:none}#edimg img{display:block;max-width:100%;max-height:56vh;-webkit-touch-callout:none}#edimg svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 #edpoly{fill:rgba(34,197,94,.16);stroke:#22c55e;stroke-width:3;vector-effect:non-scaling-stroke}#edpoly.bad{fill:rgba(209,69,59,.2);stroke:#d1453b}
 .edh{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border:0;padding:0;background:none;touch-action:none;cursor:grab}.edh:before{content:'';position:absolute;inset:10px;border-radius:50%;background:#fff;border:4px solid #22c55e;box-shadow:0 1px 5px #0008}
@@ -297,7 +298,7 @@ function drawGate(){const g=$('#gate');
       if(r.need_code){$('#g_cw').classList.remove('hide');$('#g_c').focus();return}
       location.reload()}catch(x){$('#g_e').textContent=x.message}};
   (g.querySelector('input')).focus()}
-async function signOut(){try{localStorage.removeItem('lb_recent')}catch{}await api('/api/logout',{method:'POST'});location.hash='';location.reload()}
+async function signOut(){const left=unfinished().length;if(left&&!confirm(`Signing out removes ${left==1?'your unfinished scan':`your ${left} unfinished scans`} from this device. Sign out?`))return;await draftDrop(drafts.map(d=>d.id));try{localStorage.removeItem('lb_recent')}catch{}await api('/api/logout',{method:'POST'});location.hash='';location.reload()}
 const pwField=(id,label,ac='new-password')=>`<label for="${id}">${label}</label><input id="${id}" type="password" autocomplete="${ac}">`;
 async function account(){
   sess=await api('/api/session');const u=sess.user;
@@ -369,6 +370,7 @@ async function home(){
     :`${I('cloud')} No cloud copy set up yet.${isAdmin()?' <a href="#backups">Connect OneDrive, Google Drive or Dropbox</a>':''}`;
   $('#main').innerHTML=`
   <div class="ph"><div><h1 class="pt">Home</h1><p class="mute">Scan paperwork, check it, then shred the paper.</p></div></div>
+  ${unfinished().length?`<div class="card" style="margin-bottom:16px;border-color:var(--brand)"><h2>Unfinished scan${unfinished().length==1?'':'s'}</h2><p class="mute small" style="margin-top:-4px">${unfinished().map(d=>esc(draftName(d))).join(' · ')}</p><div class="bar"><button class="btn pri" onclick="drawDrafts()">Carry on</button></div></div>`:''}
   ${todayCard(m,rem,rdy)}
   <div class="hero"><button class="btn pri big" onclick="openScan()">${I('camera')} Scan a document</button><button class="btn big" onclick="pick.click()">${I('upload')} Upload files</button></div>
   ${rdy.length?`<div class="card" style="margin-bottom:16px;border-color:var(--ok)"><h2 class="h2i" style="color:var(--ok)">${I('check')} Shred day: ${rdy.length} original${rdy.length==1?' is':'s are'} safe to shred</h2>
@@ -759,6 +761,7 @@ function trayPoll(){if(trayTimer)return;trayTimer=setTimeout(async function tick
     if(tray.some(r=>!FIN(r)))trayTimer=setTimeout(tick,tray.some(r=>r.stage==='reading'||r.stage==='filing')?900:1400)},400)}
 async function trayDoneRows(){let changed=false;
   for(const r of tray){if(!FIN(r)||r.counted)continue;r.counted=true;changed=true;
+    if(r.draft){if(r.stage==='error'){if(r.job){await draftSent(r.draft,'');r.error=(r.error||'')+' Your pages are kept: tap Scan to try again.'}}else await draftDrop([r.draft])}
     if(r.stage==='error')trayStat.bad++;else if(r.stage==='duplicate')trayStat.dup++;else{trayStat.ok++;if(r.zip&&r.batch&&r.batch.id)trayStat.batches.push(r.batch)}
     if(r.verify&&r.stage==='done'&&r.docId)await api('/api/documents/'+r.docId,{method:'PATCH',json:{verified:true}}).catch(()=>{})}
   if(!changed)return;
@@ -778,16 +781,16 @@ async function upload(files,opt={}){
   const jobs=combine?[files]:files.map(f=>[f]);
   if(tray.every(FIN)){tray=[];trayStat={ok:0,dup:0,bad:0,first:false,batches:[]}}
   trayStat.skipped=(trayStat.skipped||0)+skipped;if(opt.collName)trayStat.into=opt.collName;clearTimeout(trayHide);
-  const rows=jobs.map(job=>({k:++trayN,name:(combine?`${job.length} pages, one PDF`:job[0].name)+(opt.collName?` → ${opt.collName}`:''),stage:'up',pct:0,since:Date.now(),verify:!!opt.verify,coll:opt.collName||''}));
+  const rows=jobs.map(job=>({k:++trayN,name:(combine?`${job.length} page${job.length==1?'':'s'}, one PDF`:job[0].name)+(opt.collName?` → ${opt.collName}`:''),stage:'up',pct:0,since:Date.now(),verify:!!opt.verify,draft:opt.draft||'',coll:opt.collName||''}));
   tray.push(...rows);trayDraw();
   for(let k=0;k<jobs.length;k++){const row=rows[k],fd=new FormData();jobs[k].forEach(f=>fd.append('files',f));fd.append('combine',!!combine);fd.append('enhance',!!opt.enhance);if(opt.collection)fd.append('collection',opt.collection);
-    try{const j=await xhrPost('/api/documents',fd,p=>{row.pct=p;trayDraw()});
+    try{if(row.draft)await draftSent(row.draft,'up');const j=await xhrPost('/api/documents',fd,p=>{row.pct=p;trayDraw()});if(row.draft)await draftSent(row.draft,j.id);
       row.job=j.id;row.item=0;row.pct=1;applyItem(row,j.items[0],j);row.since=Date.now();
-    }catch(e){row.stage='error';row.error=e.message}
+    }catch(e){row.stage='error';row.error=e.message+(row.draft?'. Your pages are kept: tap Scan to try again.':'');if(row.draft){await draftSent(row.draft,'');if(state.v==='home')home()}}
     trayDraw();trayPoll()}
-  trayPoll()}
+  trayPoll();return rows.every(r=>r.job)}
 async function resumeJobs(){try{const {jobs}=await api('/api/jobs?active=1');if(!jobs.length)return;
-  for(const j of jobs)j.items.forEach((it,i)=>{const r={k:++trayN,name:it.name,job:j.id,item:i,stage:it.stage,since:Date.now()};applyItem(r,it,j);tray.push(r)});
+  for(const j of jobs)j.items.forEach((it,i)=>{const r={k:++trayN,name:it.name,job:j.id,item:i,stage:it.stage,since:Date.now(),draft:(drafts.find(d=>d.job===j.id)||{}).id||''};applyItem(r,it,j);tray.push(r)});
   trayDraw();trayPoll()}catch{}}
 if(!trayClock)trayClock=setInterval(()=>{if(tray.length&&tray.some(r=>!FIN(r)&&r.stage!=='up'))trayDraw()},1000);
 $('#pick').onchange=e=>{upload(e.target.files);e.target.value=''};
@@ -977,7 +980,7 @@ return{analyse,quality,homography,outSize,warp,gray,HINTS,A4};
 
 /* ---------- camera scan (phone) ---------- */
 /* ---------- scanning: live camera, page detection, tray ---------- */
-let scanPages=[],cam=null;
+let scanPages=[],cam=null,camSize='';
 const blobOf=(c,q=.88)=>new Promise(r=>c.toBlob(r,'image/jpeg',q));
 /* small copy for page detection: short side 240px, smoothly shrunk (rough shrinking adds speckle that hides faint edges) */
 function smallOf(src,S=240){const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height,k=Math.min(1,S/Math.min(sw,sh)),W=Math.max(1,Math.round(sw*k)),H=Math.max(1,Math.round(sh*k)),c=document.createElement('canvas');c.width=W;c.height=H;
@@ -987,15 +990,79 @@ async function flatten(cv,quad){const q=quad.map(p=>[p[0]*cv.width,p[1]*cv.heigh
 /* turn a full-size photo (canvas) into a finished page: flatten to A4 when the whole page is found, else just shrink */
 async function makePage(cv,seen){   // seen: outline the live view had just confirmed, used if this one frame is unlucky
   let r=Scan.analyse(smallOf(cv));if(!r.ok&&seen)r={ok:true,quad:seen};
-  const src=await blobOf(cv,.92),quad=r.quad||null;   // the whole photo is kept until saving, so the corners can still be moved
-  if(r.ok)return{blob:await flatten(cv,quad),flat:true,src,quad};
+  const saving=blobOf(cv,.92),quad=r.quad||null;   // the whole photo is kept until saving, so the corners can still be moved
+  if(r.ok){const[blob,src]=await Promise.all([flatten(cv,quad),saving]);return{blob,flat:true,src,quad}}
   const k=Math.min(1,2200/Math.max(cv.width,cv.height)),o=document.createElement('canvas');o.width=Math.round(cv.width*k);o.height=Math.round(cv.height*k);
-  o.getContext('2d').drawImage(cv,0,0,o.width,o.height);return{blob:await blobOf(o,.85),flat:false,why:r.reason,src,quad}}
+  o.getContext('2d').drawImage(cv,0,0,o.width,o.height);return{blob:await blobOf(o,.85),flat:false,why:r.reason,src:await saving,quad}}
 async function addPhoto(file){
   const bm=await createImageBitmap(file,{imageOrientation:'from-image'}),cv=document.createElement('canvas');cv.width=bm.width;cv.height=bm.height;cv.getContext('2d',{willReadFrequently:true}).drawImage(bm,0,0);
   return pushPage(await makePage(cv))}
-function pushPage(p){p.url=URL.createObjectURL(p.blob);scanPages.push(p);return p}
-function openScan(){scanPages=[];$('#scan').style.display='none';
+async function sized(p){const bm=await createImageBitmap(p.blob);p.w=bm.width;p.h=bm.height;bm.close&&bm.close();p.id=newId();p.url=URL.createObjectURL(p.blob);return p}
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+async function pushPage(p,run=scanRun){await sized(p);if(run!==scanRun){URL.revokeObjectURL(p.url);return null}scanPages.push(p);draftSave();return p}   // null: the scan was closed meanwhile
+
+/* ---------- unfinished scans: kept on this device until they are saved, so a closed tab or a failed upload loses nothing ---------- */
+const DRAFT_DAYS=7;let drafts=[],scanDraft=null,draftQ=Promise.resolve(),draftWarned=false,draftDb=null;
+const draftUid=()=>sess.user?sess.user.id:0,unfinished=()=>drafts.filter(d=>!d.job&&d.id!==(scanPages.length?scanDraft:null));
+const idbDone=q=>new Promise((res,rej)=>{q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
+const txDone=t=>new Promise((res,rej)=>{t.oncomplete=()=>res();t.onerror=t.onabort=()=>rej(t.error)});
+function draftOpen(){return draftDb=draftDb||new Promise((res,rej)=>{const q=indexedDB.open('letterbox',1);q.onupgradeneeded=()=>{q.result.createObjectStore('drafts',{keyPath:'id'});q.result.createObjectStore('pages',{keyPath:'id'})};
+  q.onsuccess=()=>{q.result.onclose=()=>{draftDb=null};res(q.result)};q.onerror=()=>{draftDb=null;rej(q.error)}})}
+const draftDo=fn=>draftQ=draftQ.then(fn,fn);   // one at a time, in order
+function draftSave(){if(!scanPages.length||!scanDraft)return;
+  const id=scanDraft,uid=draftUid(),pages=[...scanPages],idm={...scanId};
+  return draftDo(async()=>{try{const db=await draftOpen(),old=drafts.find(d=>d.id===id),have=new Set(old?old.pages:[]);
+    const add=[];for(const p of pages)if(!have.has(p.id))add.push({id:p.id,buf:await p.blob.arrayBuffer(),src:p.src?await p.src.arrayBuffer():null,quad:p.quad||null,flat:p.flat,why:p.why||'',rot:p.rot||0,w:p.w,h:p.h});
+    const d={id,uid,at:Date.now(),pages:pages.map(p=>p.id),idm},t=db.transaction(['drafts','pages'],'readwrite'),ps=t.objectStore('pages');
+    add.forEach(p=>ps.put(p));have.forEach(k=>{if(!d.pages.includes(k))ps.delete(k)});t.objectStore('drafts').put(d);await txDone(t);
+    drafts=[...drafts.filter(x=>x.id!==id),d]}
+    catch{if(!draftWarned){draftWarned=true;toast('These pages can’t be kept on this device, so save the scan before you close Letterbox.')}}})}
+function draftDrop(ids){return draftDo(async()=>{const gone=drafts.filter(d=>ids.includes(d.id));if(!gone.length)return;
+  const t=(await draftOpen()).transaction(['drafts','pages'],'readwrite');gone.forEach(d=>{t.objectStore('drafts').delete(d.id);d.pages.forEach(p=>t.objectStore('pages').delete(p))});await txDone(t);
+  drafts=drafts.filter(d=>!ids.includes(d.id))}).catch(()=>{})}
+/* job set: sent, waiting for the server to finish. Cleared again if that goes wrong, so the pages can be sent once more */
+function draftSent(id,job){return draftDo(async()=>{const d=drafts.find(x=>x.id===id);if(!d)return;d.job=job;const t=(await draftOpen()).transaction('drafts','readwrite');t.objectStore('drafts').put(d);await txDone(t)}).catch(()=>{})}
+async function draftLoad(){try{const old=Date.now()-DRAFT_DAYS*864e5,all=await draftDo(async()=>drafts=await idbDone((await draftOpen()).transaction('drafts').objectStore('drafts').getAll()));
+    await draftDrop(all.filter(d=>d.at<old).map(d=>d.id));drafts=drafts.filter(d=>d.uid===draftUid());
+    const sent=drafts.filter(d=>d.job);if(sent.length){const {jobs}=await api('/api/jobs?ids='+sent.map(d=>d.job).join(','));
+      for(const d of sent){const j=jobs.find(x=>x.id===d.job),st=j&&j.items[0]&&j.items[0].stage;if(st==='done'||st==='duplicate')await draftDrop([d.id]);else if(!j||st==='error')await draftSent(d.id,'')}}
+  }catch{}}
+const draftName=d=>`${d.pages.length} page${d.pages.length==1?'':'s'}, ${dmyt(new Date(d.at).toISOString().slice(0,19))}`;
+function drawDrafts(){const l=unfinished().sort((a,b)=>b.at-a.at);if(!l.length)return newScan();
+  $('#scanbox').innerHTML=`<h2>Carry on where you left off?</h2>${l.map(d=>`<div class="bar" style="align-items:center"><span style="flex:1 1 150px">${esc(draftName(d))}</span><button class="btn pri" onclick="resumeDraft('${d.id}')">Carry on</button><button class="btn" onclick="dropDraft('${d.id}')">Discard</button></div>`).join('')}
+  <p class="mute small">Unfinished scans are kept on this device only, for up to ${DRAFT_DAYS} days. Signing out removes them.</p>
+  <div class="bar"><button class="btn" onclick="newScan()">Start a new scan</button><button class="btn" onclick="closeScan()">Close</button></div>`;$('#scan').style.display='flex'}
+async function resumeDraft(id){const d=drafts.find(x=>x.id===id);if(!d)return;const run=++scanRun;
+  try{const st=(await draftOpen()).transaction('pages').objectStore('pages'),rows=await Promise.all(d.pages.map(k=>idbDone(st.get(k))));if(run!==scanRun)return;
+    if(rows.some(x=>!x))toast('Some pages of that scan are no longer on this device. Check it is complete.');
+    const jpg=b=>new Blob([b],{type:'image/jpeg'});
+    scanPages=rows.filter(Boolean).map(({buf,src,...p})=>{const blob=jpg(buf);return{...p,blob,src:src?jpg(src):undefined,url:URL.createObjectURL(blob)}});
+    if(!scanPages.length){await draftDrop([id]);return newScan()}
+    scanDraft=id;scanId=d.idm||{on:false,set:false};drawScan();$('#scan').style.display='flex'}
+  catch{toast('That scan could not be opened')}}
+async function dropDraft(id){if(!confirm('Discard this unfinished scan? Its pages can’t be brought back.'))return;await draftDrop([id]);if(state.v==='home')home();unfinished().length?drawDrafts():closeScan()}
+async function discardScan(){if(scanPages.length&&!confirm(`Discard ${scanPages.length==1?'this page':`these ${scanPages.length} pages`}? This can’t be undone.`))return;const id=scanDraft;closeScan();await draftDrop([id]);if(state.v==='home')home()}
+
+/* ---------- ID: cards and passports at real size on A4, colours left alone ---------- */
+let scanId={on:false,set:false};   // set: the person chose, so stop guessing
+const isCard=p=>{const a=Math.max(p.w,p.h)/Math.min(p.w,p.h);return p.flat&&a>=1.5&&a<=1.7};
+const idOn=()=>scanPages.length>0&&(scanId.set?scanId.on:scanPages.every(isCard));
+function idSize(p){const a=Math.max(p.w,p.h)/Math.min(p.w,p.h),land=p.w>=p.h;   // millimetres
+  if(isCard(p))return land?[85.6,54]:[54,85.6];
+  if(a>1.28&&a<1.5)return land?[125,88]:[125,176];   // one passport page, or a passport opened flat
+  const k=Math.min(125/p.w,176/p.h);return[p.w*k,p.h*k]}
+async function idSheets(pages){const M=300/25.4,W=2480,H=3508,GAP=14,groups=[];let g=[],used=0;
+  for(const p of pages){const z=idSize(p);if(g.length&&used+GAP+z[1]>257){groups.push(g);g=[];used=0}used+=(g.length?GAP:0)+z[1];g.push({p,z})}
+  groups.push(g);const out=[];
+  for(const g of groups){const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.imageSmoothingQuality='high';
+    let y=20*M;for(const{p,z}of g){const w=z[0]*M,h=z[1]*M,l=(W-w)/2,bm=await createImageBitmap(p.blob);x.save();if(isCard(p)){const q=3.18*M;x.beginPath();x.moveTo(l+q,y);x.arcTo(l+w,y,l+w,y+h,q);x.arcTo(l+w,y+h,l,y+h,q);x.arcTo(l,y+h,l,y,q);x.arcTo(l,y,l+w,y,q);x.clip()}
+      x.drawImage(bm,l,y,w,h);x.restore();y+=h+GAP*M}
+    const blob=await blobOf(c,.93);if(!blob)throw new Error('The page could not be made');out.push({blob,flat:true,url:URL.createObjectURL(blob)})}
+  return out}
+/* low detail: under about 130 dots an inch across an A4 page, where small print starts to go */
+const lowDetail=p=>p.flat&&!isCard(p)&&!idOn()&&Math.max(p.w,p.h)<1520;
+function openScan(){if(unfinished().length)drawDrafts();else newScan()}
+function newScan(){closeScan();scanDraft=newId();scanId={on:false,set:false};
   if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.isSecureContext)startCam().then(ok=>{if(!ok)fallbackScan('Could not open the camera. Allow camera access for this site, or use the photo button instead.')});
   else fallbackScan(window.isSecureContext?'':'Live scanning needs a secure (https) address. You can still take a photo of each page: Letterbox will straighten and crop it.')}
 function fallbackScan(msg){drawScan(msg);$('#scan').style.display='flex';if(!scanPages.length)$('#snap').click()}
@@ -1005,6 +1072,14 @@ async function startCam(){
   const v=$('#camv');v.srcObject=stream;try{await v.play()}catch{}
   cam={stream,tick:0,good:0,last:null,armed:true,busy:false,t:null,since:0};
   $('#cam').classList.remove('hide','good');$('#camios').classList.toggle('hide',!IOS);document.body.style.overflow='hidden';camThumb();camTick();return true}
+/* The live picture is usually detailed enough. When it isn't, and the browser allows it, take a real photo instead; the live frame is the fallback */
+async function sharper(track,frame,seen){
+  const px=q=>Math.max(...q.map((p,i)=>{const n=q[(i+1)%4];return Math.hypot((p[0]-n[0])*frame.width,(p[1]-n[1])*frame.height)}));
+  if(!seen||!window.ImageCapture||!ImageCapture.prototype.takePhoto||px(seen)>=1900)return null;
+  try{const blob=await Promise.race([new ImageCapture(track).takePhoto(),new Promise((_,no)=>setTimeout(no,3000))]),bm=await createImageBitmap(blob,{imageOrientation:'from-image'}),k=Math.min(1,4096/Math.max(bm.width,bm.height)),cv=document.createElement('canvas');
+    cv.width=Math.round(bm.width*k);cv.height=Math.round(bm.height*k);cv.getContext('2d',{willReadFrequently:true}).drawImage(bm,0,0,cv.width,cv.height);
+    const shape=(q,c)=>{const s=Scan.outSize(q.map(p=>[p[0]*c.width,p[1]*c.height]),1e9);return[s.w/s.h,Math.max(s.w,s.h)]},r=Scan.analyse(smallOf(cv));if(!r.ok)return null;
+    const a=shape(r.quad,cv),b=shape(seen,frame);return Math.abs(a[0]/b[0]-1)<.08&&a[1]>b[1]*1.15?cv:null}catch{return null}}
 function stopCam(){if(!cam)return;clearTimeout(cam.t);cam.stream.getTracks().forEach(t=>t.stop());cam=null;$('#camv').srcObject=null;$('#cam').classList.add('hide');document.body.style.overflow=''}
 function camThumb(){const n=scanPages.length,t=$('#camthumb');t.style.backgroundImage=n?`url(${scanPages[n-1].url})`:'';t.innerHTML=n?`<b>${n}</b>`:''}
 function setHint(t,good){$('#camhint').textContent=t;$('#cam').classList.toggle('good',!!good)}
@@ -1035,54 +1110,74 @@ function camTick(){
     else{cam.good=0;cam.since=0;if(!r.found||cam.tick%1===0)cam.armed=cam.armed||(!r.ok)}
   }
   cam.t=setTimeout(camTick,140)}
-async function camShoot(){
-  if(!cam||cam.busy)return;cam.busy=true;cam.armed=false;cam.since=0;
+function camShoot(){if(cam&&!cam.busy)return cam.shot=camTake()}
+async function camTake(){
+  const run=scanRun;cam.busy=true;cam.armed=false;cam.since=0;
   try{const v=$('#camv'),cv=document.createElement('canvas');cv.width=v.videoWidth;cv.height=v.videoHeight;cv.getContext('2d',{willReadFrequently:true}).drawImage(v,0,0);
     $('#camflash').classList.remove('on');void $('#camflash').offsetWidth;$('#camflash').classList.add('on');try{navigator.vibrate&&navigator.vibrate(40)}catch{}
-    setHint('Straightening…');const p=pushPage(await makePage(cv,cam.ok&&cam.ok.quad));camThumb();
+    setHint('Straightening…');const seen=cam.ok&&cam.ok.quad;camSize=cv.width+' × '+cv.height;
+    const big=await sharper(cam.stream.getVideoTracks()[0],cv,seen),p=await pushPage(await makePage(big||cv,big?null:seen),run);if(!p)return;camThumb();
     setHint(p.flat?`Page ${scanPages.length} saved. Next page…`:`Page ${scanPages.length} saved, not straightened (whole page wasn't in view)`)}
   catch(e){toast('Could not capture: '+e.message)}finally{if(cam){cam.busy=false;cam.last=null;cam.still=0;cam.ok=null}}}
 $('#camshut').onclick=camShoot;
-$('#camx').onclick=()=>{stopCam();scanPages.length?(drawScan(),$('#scan').style.display='flex'):closeScan()};
-$('#camdone').onclick=()=>{stopCam();if(scanPages.length){drawScan();$('#scan').style.display='flex'}else closeScan()};
+const camEnd=async()=>{const c=cam;if(!c)return;clearTimeout(c.t);if(c.busy){setHint('Finishing this page…');await c.shot}if(cam!==c)return;stopCam();if(scanPages.length){drawScan();$('#scan').style.display='flex'}else closeScan()};   // a page being taken is kept
+$('#camx').onclick=$('#camdone').onclick=camEnd;
 $('#camv').onclick=async e=>{try{const t=cam&&cam.stream.getVideoTracks()[0];if(t&&t.getCapabilities&&t.getCapabilities().focusMode&&t.getCapabilities().focusMode.includes('single-shot'))await t.applyConstraints({advanced:[{focusMode:'single-shot'}]})}catch{}};
 /* tray: review, rotate, reorder, delete, then assemble */
 function drawScan(msg){
   const n=scanPages.length,b=(i,ic,fn,t,d)=>`<button class="btn" title="${t}" aria-label="${t}" ${d?'disabled':''} onclick="${fn}"><svg class="ic" aria-hidden="true"><use href="#i-${ic}"/></svg></button>`;
   $('#scanbox').innerHTML=`<h2>${n?`Your pages (${n})`:'Scan a document'}</h2>${msg?`<div class="banner small">${esc(msg)}</div>`:''}
-  ${n?`<div class="tray">${scanPages.map((p,i)=>`<div class="pg"><div class="im"><img src="${p.url}" alt="Page ${i+1}"></div>
-    <div class="cap mute">Page ${i+1}${p.flat?' · straightened':' · not straightened'}</div>
-    <div class="ctl">${b(i,'left',`movePage(${i},-1)`,'Move earlier',i===0)}${b(i,'rotl',`rotatePage(${i},-1)`,'Rotate left')}${b(i,'rotr',`rotatePage(${i},1)`,'Rotate right')}${b(i,'right',`movePage(${i},1)`,'Move later',i===n-1)}${b(i,'x',`dropPage(${i})`,'Remove page')}</div><button class="btn adj" onclick="editEdges(${i})">Adjust edges</button></div>`).join('')}</div>`
+  ${n?`<div class="tray">${scanPages.map((p,i)=>`<div class="pg" data-i="${i}"><div class="im"><img src="${p.url}" alt="Page ${i+1}" draggable="false"></div>
+    <div class="cap mute">Page ${i+1}${p.flat?lowDetail(p)?' · low detail':' · straightened':' · not straightened'}</div>
+    <div class="ctl">${b(i,'left',`movePage(${i},-1)`,'Move earlier',i===0)}${b(i,'rotl',`rotatePage(${i},-1)`,'Rotate left')}${b(i,'rotr',`rotatePage(${i},1)`,'Rotate right')}${b(i,'right',`movePage(${i},1)`,'Move later',i===n-1)}${b(i,'x',`dropPage(${i})`,'Remove page')}</div><button class="btn adj" onclick="editEdges(${i})">Adjust edges</button></div>`).join('')}</div>
+  ${n>1?'<p class="mute small" style="margin:4px 0">To change the order, press and hold a page, then drag it. Or use the arrows.</p>':''}
+  <label class="chk"><input type="checkbox" id="idm" ${idOn()?'checked':''} onchange="scanId={on:this.checked,set:true};draftSave();drawScan()"> ID card or passport: real size on A4, natural colours</label>
+  ${idOn()&&scanPages.some(p=>!p.flat)?'<div class="banner small">Use Adjust edges on the pages marked “not straightened” first, so they come out at the right size.</div>':''}
+  ${scanPages.some(lowDetail)?`<div class="banner small">Some pages have low detail, so small print may be hard to read. If so, remove the page and take it again with your phone’s own camera. <button class="btn" onclick="$('#snap').click()">Take a photo</button></div>`:''}
+  ${camSize?`<p class="mute small" style="margin:4px 0">Camera picture: ${camSize}</p>`:''}`
     :'<p class="mute">Take a photo of each page, flat on a darker surface.</p>'}
   <div class="bar"><button class="btn" onclick="addMore()"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg> ${n?'Add pages':'Take photo'}</button>
   ${IOS?'<button class="btn" onclick="phoneScan()">iPhone scanner</button>':''}
-  <button class="btn pri" ${n?'':'disabled'} onclick="reviewScan(0)">Review &amp; save · ${n} page${n==1?'':'s'}</button>
-  <button class="btn" onclick="closeScan()">Cancel</button></div>`}
+  <button class="btn pri" id="rvgo" ${n&&!(idOn()&&scanPages.some(p=>!p.flat))?'':'disabled'} onclick="startReview()">Review &amp; save · ${n} page${n==1?'':'s'}</button>
+  ${n?'<button class="btn" onclick="laterScan()">Finish later</button><button class="btn" onclick="discardScan()">Discard</button>':'<button class="btn" onclick="closeScan()">Cancel</button>'}</div>`;trayDrag()}
+async function laterScan(){const id=scanDraft;await draftSave();const kept=drafts.some(d=>d.id===id);if(!kept&&!confirm('These pages can’t be kept on this device. Close and lose them?'))return;closeScan();if(kept)toast('Kept on this device. Tap Scan to carry on.');if(state.v==='home')home()}
+/* press and hold a page, then drag it to a new place (a quick swipe still scrolls) */
+function trayDrag(){const box=$('#scanbox .tray');if(!box||scanPages.length<2)return;
+  box.querySelectorAll('.pg').forEach(el=>{const im=el.querySelector('.im');let t=null,on=false,x0=0,y0=0,to=null;
+    const end=()=>{clearTimeout(t);t=null;if(!on)return;on=false;el.classList.remove('lift');el.style.transform='';const a=+el.dataset.i,b=to;to=null;box.querySelectorAll('.over').forEach(o=>o.classList.remove('over'));
+      if(b!==null&&b!==a){scanPages.splice(b,0,scanPages.splice(a,1)[0]);draftSave();drawScan()}};
+    im.oncontextmenu=e=>e.preventDefault();
+    im.onpointerdown=e=>{if(e.button)return;x0=e.clientX;y0=e.clientY;const id=e.pointerId;t=setTimeout(()=>{on=true;el.classList.add('lift');try{im.setPointerCapture(id);navigator.vibrate&&navigator.vibrate(20)}catch{}},260)};
+    im.onpointermove=e=>{const dx=e.clientX-x0,dy=e.clientY-y0;if(!on){if(Math.hypot(dx,dy)>8){clearTimeout(t);t=null}return}
+      el.style.transform=`translate(${dx}px,${dy}px) scale(1.04)`;const o=document.elementsFromPoint(e.clientX,e.clientY).map(n=>n.closest('.pg')).find(n=>n&&n!==el);
+      box.querySelectorAll('.over').forEach(n=>n.classList.remove('over'));to=o?+o.dataset.i:null;if(o)o.classList.add('over')};
+    im.onpointerup=end;im.onpointercancel=()=>{to=null;end()};
+    im.addEventListener('touchmove',e=>{if(on)e.preventDefault()},{passive:false})})}
 function addMore(){if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.isSecureContext){$('#scan').style.display='none';startCam().then(ok=>{if(!ok){$('#scan').style.display='flex';$('#snap').click()}})}else $('#snap').click()}
 /* fallback: the iPhone's own scanner. A web page can't open it, so it goes through the Files app; its pages then join the same tray */
 const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let scanRun=0;
-function phoneScan(msg){stopCam();const n=scanPages.length;
+async function phoneScan(msg){if(cam&&cam.busy)await cam.shot;stopCam();const n=scanPages.length;
   $('#scanbox').innerHTML=`<h2>Use the iPhone scanner</h2>${msg?`<div class="banner small">${esc(msg)}</div>`:''}
   <ol style="padding-left:20px;line-height:1.6"><li>Open the <b>Files</b> app, tap <b>•••</b>, then <b>Scan Documents</b>.</li><li>Scan every page, then save.</li><li>Come back here and choose the scan.</li></ol>
   <p class="mute small">The pages appear here for you to check, the same as pages from the live camera.${n?` The ${n} page${n==1?'':'s'} you already have will be kept.`:''}</p>
   <div class="bar"><button class="btn pri" onclick="$('#iospick').click()">Choose the scan</button>
-  <button class="btn" onclick="${n?'drawScan()':'openScan()'}">Back</button><button class="btn" onclick="closeScan()">Cancel</button></div>`;
+  <button class="btn" onclick="${n?'drawScan()':'newScan()'}">Back</button>${n?'':'<button class="btn" onclick="closeScan()">Cancel</button>'}</div>`;
   $('#scan').style.display='flex'}
 $('#iospick').onchange=async e=>{const fs=[...e.target.files],run=++scanRun;e.target.value='';if(!fs.length)return;
-  const say=t=>{if(run===scanRun)$('#scanbox').innerHTML=`<h2>Reading your scan</h2><p class="mute">${t}</p><div class="bar"><button class="btn" onclick="closeScan()">Cancel</button></div>`};
+  const say=t=>{if(run===scanRun)$('#scanbox').innerHTML=`<h2>Reading your scan</h2><p class="mute">${t}</p><div class="bar"><button class="btn" onclick="scanRun++;scanPages.length?drawScan():closeScan()">Cancel</button></div>`};
   try{const got=[];
     for(const f of fs){const fd=new FormData();fd.append('file',f);say('Sending…');
       const j=await xhrPost('/api/scan/pages',fd,p=>say(p<1?`Sending… ${Math.round(p*100)}%`:'Getting the pages ready…'));
       for(const b of j.pages)got.push(new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:'image/jpeg'}))}
     if(run!==scanRun)return;   // cancelled meanwhile
-    got.forEach(blob=>pushPage({blob,flat:true}));drawScan()}
+    for(const blob of got)await pushPage({blob,flat:true},run);if(run===scanRun)drawScan()}
   catch(x){if(run===scanRun)phoneScan(x.message)}};
-function movePage(i,d){const j=i+d;if(j<0||j>=scanPages.length)return;[scanPages[i],scanPages[j]]=[scanPages[j],scanPages[i]];drawScan()}
-function dropPage(i){URL.revokeObjectURL(scanPages[i].url);scanPages.splice(i,1);scanPages.length?drawScan():closeScan()}
+function movePage(i,d){const j=i+d;if(j<0||j>=scanPages.length)return;[scanPages[i],scanPages[j]]=[scanPages[j],scanPages[i]];draftSave();drawScan()}
+function dropPage(i){URL.revokeObjectURL(scanPages[i].url);scanPages.splice(i,1);if(scanPages.length){draftSave();drawScan()}else{const id=scanDraft;closeScan();draftDrop([id])}}
 async function rotatePage(i,dir){const p=scanPages[i],bm=await createImageBitmap(p.blob),c=document.createElement('canvas');c.width=bm.height;c.height=bm.width;
   const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(dir*Math.PI/2);x.drawImage(bm,-bm.width/2,-bm.height/2);
-  const blob=await blobOf(c);URL.revokeObjectURL(p.url);scanPages[i]={...p,blob,url:URL.createObjectURL(blob),rot:((p.rot||0)+dir+4)%4};drawScan()}
+  const blob=await blobOf(c);URL.revokeObjectURL(p.url);scanPages[i]=await sized({...p,blob,rot:((p.rot||0)+dir+4)%4});draftSave();drawScan()}
 /* backup for when the edges come out wrong or can't be seen: drag the four corners on the original photo */
 let ed=null;
 async function editEdges(i){const p=scanPages[i],src=p.src||p.blob;
@@ -1113,15 +1208,17 @@ async function applyEdges(){const{p,cv,q}=ed,i=scanPages.indexOf(p);if(i<0||!edg
   let blob=await flatten(cv,q);const rot=p.rot||0;
   if(rot&&p.src){const bm=await createImageBitmap(blob),c=document.createElement('canvas'),t=rot%2;c.width=t?bm.height:bm.width;c.height=t?bm.width:bm.height;const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(rot*Math.PI/2);x.drawImage(bm,-bm.width/2,-bm.height/2);blob=await blobOf(c)}
   if(scanPages[i]!==p)return;URL.revokeObjectURL(p.url);
-  scanPages[i]={...p,blob,flat:true,url:URL.createObjectURL(blob),...(p.src?{quad:q}:{})};endEdges()}
-function closeScan(){scanRun++;stopCam();scanPages.forEach(p=>URL.revokeObjectURL(p.url));scanPages=[];$('#scan').style.display='none'}
+  scanPages[i]=await sized({...p,blob,flat:true,...(p.src?{quad:q}:{})});draftSave();endEdges()}
+function closeScan(){scanRun++;rvClear();stopCam();scanPages.forEach(p=>URL.revokeObjectURL(p.url));scanPages=[];$('#scan').style.display='none'}
 $('#snap').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;toast('Straightening…');try{await addPhoto(f)}catch(x){toast('Could not read that photo')}drawScan();$('#scan').style.display='flex'};
 /* approval step: look at every page full size before anything is saved */
-let rv={i:0,seen:new Set()};
-function reviewScan(i){rv.i=i;if(i===0&&!rv.keep)rv.seen=new Set();rv.keep=false;rv.seen.add(i);drawReview()}
+let rv={i:0,seen:new Set(),pages:[],id:false};
+function rvClear(){if(rv.id)rv.pages.forEach(p=>URL.revokeObjectURL(p.url));rv={i:0,seen:new Set(),pages:[],id:false}}
+async function startReview(){const run=scanRun,id=idOn(),b=$('#rvgo');if(b)b.disabled=true;
+  try{const pages=id?await idSheets(scanPages):scanPages;if(run!==scanRun)return;rvClear();rv.pages=pages;rv.id=id;reviewScan(0)}catch(x){toast(x.message);drawScan()}}
+function reviewScan(i){rv.i=i;rv.seen.add(i);drawReview()}
 function drawReview(){
-  const n=scanPages.length,i=rv.i,p=scanPages[i],all=rv.seen.size>=n,tick=$('#rvok')?$('#rvok').checked:false;
-  const bad=scanPages.map((q,k)=>q.flat?null:k+1).filter(Boolean);
+  const n=rv.pages.length,i=rv.i,p=rv.pages[i],all=rv.seen.size>=n,tick=$('#rvok')?$('#rvok').checked:false;
   $('#scanbox').innerHTML=`<h2>Check before saving</h2>
   <p class="mute small" style="margin-top:-6px">Look at each page. This is the PDF Letterbox will keep, so every page should be complete and readable.</p>
   ${!p.flat?'<div class="banner small">This page wasn\'t straightened because the whole page wasn\'t in view. Check it is complete, or go back and tap Adjust edges.</div>':''}
@@ -1130,8 +1227,10 @@ function drawReview(){
     <b>Page ${i+1} of ${n}</b><button class="btn" ${i<n-1?'':'disabled'} onclick="reviewScan(${i+1})">Next <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button></div>
   <label class="chk" style="${all?'':'opacity:.5'}"><input type="checkbox" id="rvok" ${all?'':'disabled'} ${tick&&all?'checked':''} onchange="$('#rvsave').disabled=!this.checked"> ${all?'I\'ve looked at every page: all complete and readable':`Look at all ${n} pages to continue (${rv.seen.size} of ${n} seen)`}</label>
   <div class="bar"><button class="btn pri" id="rvsave" ${all&&tick?'':'disabled'} onclick="finishScan()">Save PDF</button>
-    <button class="btn" onclick="rv.keep=true;drawScan()">Back to pages</button></div>`}
-async function finishScan(){const fs=scanPages.map((p,i)=>new File([p.blob],`page${i+1}.jpg`,{type:'image/jpeg'}));$('#scan').style.display='none';await upload(fs,{combine:true,enhance:true,verify:true});closeScan()}
+    <button class="btn" onclick="drawScan()">Back to pages</button></div>`}
+async function finishScan(){const fs=rv.pages.map((p,i)=>new File([p.blob],`page${i+1}.jpg`,{type:'image/jpeg'})),enhance=!rv.id,draft=scanDraft;await draftSave();
+  if(drafts.some(d=>d.id===draft)){closeScan();return upload(fs,{combine:true,enhance,verify:true,draft})}   // the kept copy goes once the server has filed it
+  $('#scan').style.display='none';if(await upload(fs,{combine:true,enhance,verify:true}))closeScan();else{drawScan('That didn’t send. Your pages are still here.');$('#scan').style.display='flex'}}
 
 /* ---------- rules ---------- */
 let editRule=null;
@@ -1168,7 +1267,8 @@ setInterval(async()=>{if(!state.meta||!state.meta.deep_pending||document.hidden)
     if(m.deep_pending<was&&!$('#drawer').classList.contains('on')&&!state.sel){if(state.v==='docs')docs();else if(state.v==='home')home()}}catch{}},6000);
 /* documents stored somewhere that a redeploy would wipe: say so on every page */
 api('/api/meta').then(m=>{const s=m.storage;if(s&&!s.persistent){const w=$('#storewarn');w.innerHTML='<b>Your documents are not safe yet.</b> '+esc(s.warning);w.classList.remove('hide')}}).catch(()=>{});
-fetch('/api/session').then(r=>r.json()).then(x=>{sess=x;if(x.locked)return showGate();route();resumeJobs()});
+fetch('/api/session').then(r=>r.json()).then(x=>{sess=x;if(x.locked)return showGate();route();
+  Promise.race([draftLoad().then(()=>{if(unfinished().length&&state.v==='home'&&state.meta)home()}),new Promise(r=>setTimeout(r,3000))]).then(resumeJobs)});
 </script>
 </body>
 </html>

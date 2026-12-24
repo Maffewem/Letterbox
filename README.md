@@ -193,6 +193,10 @@ Tap **Scan**. With a secure (https) address the live camera opens: hold the phon
 - **If the live camera struggles on an iPhone or iPad**, tap **Use the iPhone scanner**. Scan with the Files app (••• > Scan Documents), save, come back and choose the scan. Its pages join the same tray, with the same rotate, reorder and check steps, and nothing is stored until you save. Up to 40 pages at a time.
 - **Passports and driving licences** are found the same way, either way up. Use a plain surface that isn't white: their pale edges are hard to see on one.
 - **If the edges come out wrong**, tap **Adjust edges** under the page and drag the four corners on the original photo. A close-up shows exactly where each corner is. This also straightens photos where the edges couldn't be found.
+- **Unfinished scans are kept on the device** (in the browser's storage) for up to 7 days, so closing the tab, tapping **Finish later** or a failed upload doesn't lose any pages. Tap **Scan** to carry on. The copy is removed once the server has filed the document, or when you discard it or sign out. It isn't encrypted by Letterbox and isn't synced to your other devices.
+- **ID card or passport** (ticked by itself when every page is card-shaped) puts pages on A4 at real size with their colours left alone. The front and back of a licence share one sheet. Turn pages the right way up first: a passport's photo page is wide, an opened passport is tall.
+- **To reorder pages**, press and hold one and drag it, or use the arrows.
+- **Low detail** marks pages under about 130 dots per inch. Where the browser allows it, Letterbox takes a full photo by itself when the live picture isn't detailed enough.
 - The thresholds for "sharp enough" were tuned on synthetic photos, so they may need adjusting after real-world use (`quality()` in `static/index.html`).
 
 ## Getting rid of the paper

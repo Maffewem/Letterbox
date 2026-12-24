@@ -19,7 +19,7 @@ const nameP = `[A-Z][A-Za-z0-9&'’\-]+(?:(?: &| and)? [A-Z][A-Za-z0-9&'’\-]+)
 
 var (
 	tradingAsRe = regexp.MustCompile(`(?i:trading as|t/a)\s+(` + nameP + `)`)
-	roleRe      = regexp.MustCompile(`(?im)^[ \t]*(?:creditor|lender|landlord|insurer|issued by|supplier|employer|payable to|pay to|provider|company name|your (?:lender|insurer|supplier|provider|landlord))\b[ \t]*[:.\-–]?[ \t]*(` + nameP + `)`)
+	roleRe      = regexp.MustCompile(`(?m)^[ \t]*(?i:creditor|lender|landlord|insurer|issued by|supplier|employer|payable to|pay to|provider|company name|your (?:lender|insurer|supplier|provider|landlord))\b[ \t]*[:.\-–]?[ \t]*((?:(?:Mr|Mrs|Miss|Ms|Dr)\.? (?:[A-Z]\.? ){0,3})?` + nameP + `)`)
 	legalRe     = regexp.MustCompile(`\b((?:[A-Z][A-Za-z0-9&'’\-]+ ){1,4}(?:Limited|Ltd|PLC|plc|LLP|LLC|CIC|Inc))\b`)
 	footerRe    = regexp.MustCompile(`(?i)registered (?:in|office)|company (?:registration )?(?:no|number)|authori[sz]ed and regulated by|registered address`)
 	domainRe    = regexp.MustCompile(`(?i)\b(?:www\.|@)([a-z0-9\-]{4,})\.(?:com|co\.uk|org\.uk|org|net|uk|io)\b`)
@@ -39,7 +39,49 @@ func cleanOrg(s string) string {
 	if len(words) == 0 || orgStop[words[0]] {
 		return ""
 	}
-	return strings.Join(words, " ")
+	n := strings.Join(words, " ")
+	if notAName(n) {
+		return ""
+	}
+	return n
+}
+
+// everyday are words that label a form or name a country. A "sender" made only of these is not one.
+var everyday = wordSet(`address agreement amount and appointment assured authority balance bank branch britain british
+	certificate citizen country customer date deposit details due employee employer end england european expiry fee first for
+	given great holder identity in insurer ireland issue issuing kingdom landlord last lender licence monthly name names
+	nationality no northern number of office passport patient payment pay period place policy postcode property provider
+	reference registered rent scotland start sum supplier surname telephone tenancy tenant tenants term the title to total type
+	uk union united wales your`)
+
+func notAName(s string) bool {
+	any := false
+	for _, w := range wordTok.FindAllString(strings.ToLower(s), -1) {
+		if any = true; !everyday[w] {
+			return false
+		}
+	}
+	return any
+}
+
+var britishRe = regexp.MustCompile(`(?i)\bbritish\b|united kingdom|\bGBR\b|\bUK\b|\bDVLA\b|great britain`)
+
+// senderFor is who a document came from. Identity documents carry the holder's name and a country in
+// large print, neither of which is the sender, so those go by who issues them.
+func senderFor(text, docType string) string {
+	switch docType {
+	case "Passport", "Driving licence":
+		if !britishRe.MatchString(text) {
+			return ""
+		}
+		if docType == "Passport" {
+			return "HM Passport Office"
+		}
+		return "DVLA"
+	case "Residence permit (BRP / eVisa)":
+		return "Home Office"
+	}
+	return detectCorrespondent(text)
 }
 
 // orgName is the fallback sender, or "" when nothing is convincing.
@@ -121,7 +163,7 @@ func knownSender(q Q, text string) string {
 	best, bestPos := "", -1
 	for _, r := range queryMaps(q, "select name from correspondents") {
 		n := strings.TrimSpace(str(r["name"]))
-		if len([]rune(n)) < 3 {
+		if len([]rune(n)) < 3 || notAName(n) {
 			continue
 		}
 		if m := wordPat(n).FindStringIndex(head); m != nil && (bestPos < 0 || m[0] < bestPos || m[0] == bestPos && len(n) > len(best)) {

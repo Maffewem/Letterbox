@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -326,16 +325,6 @@ func asIngestErr(err error, out *IngestError) bool {
 }
 
 // ---------------------------------------------------------------- list
-var wordTok = regexp.MustCompile(`[\p{L}\p{N}_]+`)
-
-func ftsQuery(q string) string {
-	toks := wordTok.FindAllString(q, -1)
-	for i, t := range toks {
-		toks[i] = `"` + t + `"*`
-	}
-	return strings.Join(toks, " ")
-}
-
 type filter struct {
 	typ, corr, tag, taxYear, year, physical string
 	reviewed                                *bool
@@ -435,7 +424,7 @@ func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 	if fts != "" {
 		frm += " join docs_fts f on f.rowid=d.id"
 		cl = append(cl, "docs_fts match ?")
-		args = append(args, fts)
+		args = append(args, fts) // always the last argument: see below
 		sel += ", snippet(docs_fts,1,char(1),char(2),'…',14) as snippet"
 		order = "bm25(docs_fts,5,1,2,3)"
 	}
@@ -447,6 +436,20 @@ func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 	if err := DB.QueryRow(fmt.Sprintf("select count(*) from %s %s", frm, where), args...).Scan(&total); err != nil {
 		httpErr(w, 500, err.Error())
 		return
+	}
+	note := ""
+	if total == 0 && fts != "" { // nothing matched as typed, so read it more generously
+		for _, a := range looser(DB, qp.Get("q"), f.uid) {
+			args[len(args)-1] = a.fts
+			if err := DB.QueryRow(fmt.Sprintf("select count(*) from %s %s", frm, where), args...).Scan(&total); err != nil {
+				httpErr(w, 500, err.Error())
+				return
+			}
+			if total > 0 {
+				note = a.note
+				break
+			}
+		}
 	}
 	rows := queryMaps(DB, fmt.Sprintf("select %s from %s %s order by %s limit ? offset ?", sel, frm, where, order), append(append([]any{}, args...), limit, offset)...)
 	lb := safeBackup(DB)
@@ -491,7 +494,7 @@ func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 		d["shred_verdict"] = shredOf(d, lb).Verdict
 		items = append(items, d)
 	}
-	writeJSON(w, 200, map[string]any{"total": total, "items": items})
+	writeJSON(w, 200, map[string]any{"total": total, "items": items, "note": note})
 }
 
 // ---------------------------------------------------------------- single document
@@ -917,7 +920,7 @@ func (s *Server) reminders(w http.ResponseWriter, r *http.Request) {
 		ph += ",?"
 	}
 	args := append(append([]any{lo, hi}, idTs...), lo, idHi)
-	rows := queryMaps(DB, `select d.id,d.title,d.due_date,d.doc_type,d.amount,c.name correspondent
+	rows := queryMaps(DB, `select d.id,d.title,d.due_date,d.doc_type,d.amount,c.name correspondent,json_extract(d.uk_meta,'$.appointment') appointment
 		from `+docsFor(uidOf(r))+` d left join correspondents c on c.id=d.correspondent_id
 		where d.archived=0 and (d.due_date between ? and ? or (d.doc_type in (`+ph[1:]+`) and d.due_date between ? and ?))
 		order by d.due_date`, args...)
@@ -926,6 +929,7 @@ func (s *Server) reminders(w http.ResponseWriter, r *http.Request) {
 		if d, ok := parseDay(str(r["due_date"])); ok {
 			r["days"] = int(d.Sub(t0).Hours() / 24)
 			r["expiry"] = idTypes[str(r["doc_type"])]
+			r["appointment"] = r["due_date"] == r["appointment"]
 		}
 	}
 	writeJSON(w, 200, rows)

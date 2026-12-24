@@ -72,6 +72,7 @@ create index if not exists ix_docs_due on documents(due_date);
 create index if not exists ix_docs_ty on documents(tax_year);
 create virtual table if not exists docs_fts using fts5(
   title, content, notes, correspondent, tokenize='porter unicode61 remove_diacritics 2');
+create virtual table if not exists docs_fts_words using fts5vocab(docs_fts,'row');
 `
 
 // Q is what both *sql.DB and *sql.Tx offer, so helpers work in either.
@@ -157,6 +158,9 @@ func openDB() (*sql.DB, error) {
 		return nil, err
 	}
 	if err := dateOldTitles(db); err != nil {
+		return nil, err
+	}
+	if err := catchUp(db); err != nil {
 		return nil, err
 	}
 	return db, nil

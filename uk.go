@@ -82,9 +82,26 @@ func findDates(text string) []datePos {
 
 var (
 	docKW  = regexp.MustCompile(`(?i)(date of issue|issue date|date issued|statement date|invoice date|date of invoice|tax point|issued|dated|date)\W{0,4}$`)
-	notDoc = regexp.MustCompile(`(?i)(due|expir\w*|valid|renew\w*|birth|dob|until|ends?|start\w*|from|to)\W{0,4}$`)
+	notDoc = regexp.MustCompile(`(?i)(due|expir\w*|valid|renew\w*|birth|dob|until|ends?|start\w*|from|to|appointment(?: date| on| is| for| time)*)\W{0,4}$`)
 	dueKW  = regexp.MustCompile(`(?i)(expir\w*(?: date)?|valid (?:until|to|till|through)|renewal(?: date)?|renews?(?: on)?|due(?: date| by| on)?|pay(?:ment)? (?:due|by)|end date|cover ends?|ends? on)\W{0,12}$`)
 )
+
+var (
+	apptKW  = regexp.MustCompile("(?is)(?:appointment|booked (?:you )?(?:in )?(?:for|on)|(?:attend|see you|visit you|scheduled|arranged)\\b[^.]{0,30}\\b(?:on|for)|procedure date|operation date|admission date)[^£]{0,90}$")
+	apptNot = regexp.MustCompile("(?i)(?:previous|last|missed|cancelled|birth|dob|letter|issued|referr\\w*|by|before|until)\\W{0,12}(?:appointment|date)?(?: (?:was|on|of|is|has been cancelled))*\\W{0,6}$")
+)
+
+// pickAppointment finds the date you are asked to turn up. It is always later than the letter itself.
+func pickAppointment(text string, written time.Time, hasWritten bool) (time.Time, bool) {
+	for _, d := range findDates(text) {
+		w := before(text, d.p, 130)
+		if hasWritten && !d.d.After(written) || !apptKW.MatchString(w) || apptNot.MatchString(before(text, d.p, 45)) {
+			continue
+		}
+		return d.d, true
+	}
+	return time.Time{}, false
+}
 
 func before(text string, p, n int) string {
 	lo := p - n
@@ -294,7 +311,7 @@ type namedPat struct {
 var correspondents = func() []namedPat {
 	type c struct{ n, p string }
 	list := []c{
-		{"HMRC", `hm revenue|hmrc|her majesty'?s revenue`}, {"DVLA", `\bdvla\b|driver and vehicle licensing`},
+		{"HM Passport Office", `(?:hm|majesty'?s) passport office`}, {"HMRC", `hm revenue|hmrc|her majesty'?s revenue`}, {"DVLA", `\bdvla\b|driver and vehicle licensing`},
 		{"DVSA", `\bdvsa\b|driver and vehicle standards`}, {"DWP", `department for work and pensions|\bdwp\b`},
 		{"NHS", cs(`\bNHS\b`)}, {"Companies House", `companies house`}, {"HM Land Registry", `land registry`},
 		{"TV Licensing", `tv licen[cs]ing`}, {"Student Loans Company", `student loans? company`},
@@ -608,8 +625,14 @@ func analyse(text, filename string, today time.Time) Analysis {
 	if taxYear == "" && hasDate {
 		taxYear = autoTaxYear(docType, dateOnly(docDate))
 	}
-	corr := detectCorrespondent(text)
+	corr := senderFor(text, docType)
 	due, hasDue := pickDueDate(text)
+	appointment := false
+	if !hasDue || docType == "Medical / NHS" {
+		if a, ok := pickAppointment(text, docDate, hasDate); ok {
+			due, hasDue, appointment = a, true, true
+		}
+	}
 	if idTypes[docType] {
 		if e, ok := pickExpiry(text); ok {
 			due, hasDue = e, true
@@ -620,6 +643,9 @@ func analyse(text, filename string, today time.Time) Analysis {
 	}
 	a := Analysis{Title: buildTitle(corr, docType, docDate, hasDate, taxYear, filename), DocType: docType,
 		Correspondent: corr, TaxYear: taxYear, Reference: findReference(text), Meta: metaFor(text, docType)}
+	if appointment {
+		a.Meta["appointment"] = dateOnly(due)
+	}
 	if hasDate {
 		a.DocDate = dateOnly(docDate)
 	}

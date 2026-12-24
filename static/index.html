@@ -376,7 +376,7 @@ async function home(){
     <div class="stat static" ${isAdmin()?'':'hidden'}><span class="mute small">Backup</span><span style="font-size:18px;font-weight:600;margin:4px 0">${m.last_safe_backup?'Backed up':'Not safely backed up'}</span>${lb}<span><button class="btn pri" id="bk">Back up now</button> <span class="small mute" id="bkm"></span></span><a class="small" href="#backups" style="margin-top:6px">${m.backup?m.backup.every==='off'?'Schedule is off':(m.backup.every==='daily'?'Every day':'Every Sunday')+' at '+hh(m.backup.hour):'Backups'}</a></div>
   </div>
   <div class="grid g2">
-    <div class="card"><h2>Coming up</h2>${rem.length?`<table>${rem.map(r=>`<tr class="row" onclick="openDoc(${r.id})"><td>${dmy(r.due_date)}<br><span class="chip ${r.days<0?'bad':r.days<=14?'warn':''}">${r.days<0?-r.days+' days ago':r.days===0?'today':r.days>60?'in '+Math.round(r.days/30)+' months':'in '+r.days+' days'}</span></td><td>${r.expiry?'<span class="mute small">Expires</span><br>':''}${esc(r.title)}${r.amount?'<br><span class="mute small">'+gbp(r.amount)+'</span>':''}</td></tr>`).join('')}</table>`:'<p class="mute">Nothing due in the next 90 days. Dates after words like “expires” or “payment due” are picked up automatically.</p>'}</div>
+    <div class="card"><h2>Coming up</h2>${rem.length?`<table>${rem.map(r=>`<tr class="row" onclick="openDoc(${r.id})"><td>${dmy(r.due_date)}<br><span class="chip ${r.days<0?'bad':r.days<=14?'warn':''}">${r.days<0?-r.days+' days ago':r.days===0?'today':r.days>60?'in '+Math.round(r.days/30)+' months':'in '+r.days+' days'}</span></td><td>${r.appointment||r.expiry?`<span class="mute small">${r.appointment?'Appointment':'Expires'}</span><br>`:''}${esc(r.title)}${r.amount?'<br><span class="mute small">'+gbp(r.amount)+'</span>':''}</td></tr>`).join('')}</table>`:'<p class="mute">Nothing due in the next 90 days. Payment, expiry and appointment dates are picked up automatically.</p>'}</div>
     <div class="card"><h2>By year</h2>${m.years.length?yrs('year',m.years.slice(0,6))+(m.years.length>6?'<p class="mute small">Older years are in the Year filter on Documents.</p>':''):'<p class="mute">Nothing yet.</p>'}
       ${m.tax_years.length?`<h2 style="margin-top:18px">Tax years <span class="mute small" style="font-weight:400">Money papers only, 6 Apr – 5 Apr</span></h2>${yrs('tax_year',m.tax_years.slice(0,6))}
       <p class="small"><a href="/api/export.csv?tax_year=${encodeURIComponent(m.current_tax_year)}">Download ${m.current_tax_year} list for your accountant (CSV)</a></p>`:''}</div>
@@ -418,7 +418,7 @@ async function docs(){
       ${m.revisit.archived||state.f.archived?`<button class="pill ${state.f.archived?'on':''}" onclick="state.f.archived='${state.f.archived?'':'true'}';docs()">Archived (${m.revisit.archived})</button>`:''}
       ${sel('type','Type',m.types)}${sel('correspondent','From',m.correspondents)}${sel('year','Year',m.years)}${sel('tax_year','Tax year',m.tax_years)}${sel('tag','Tag',m.tags)}${sel('person','Person',(m.people||[]).filter(p=>p.n))}
       ${(active.length||inbox||state.q)?`<button class="lnk" onclick="setF({});docs()">Clear all</button>`:''}</div>
-    <p class="mute small" style="margin:0 0 10px">${r.total} document${r.total==1?'':'s'}${state.q?` matching “${esc(state.q)}”`:''}</p>
+    <p class="mute small" style="margin:0 0 10px">${r.total} document${r.total==1?'':'s'}${state.q&&!r.note?` matching “${esc(state.q)}”`:''}</p>${r.note?`<p class="small" role="status">${esc(r.note)}</p>`:''}
     ${r.items.length?(vm==='grid'?`<div class="docs">${r.items.map(item).join('')}</div>`:`<div class="rows">${r.items.map(item).join('')}</div>`):`<div class="card mute">${r.total===0&&!m.totals.docs?'No documents yet. Scan or upload your first one from Home.':inbox&&!m.totals.inbox?'Everything has been checked. <a href="#" onclick="setF({});docs();return false">Show all documents</a>':'Nothing matches. Try fewer words or clear a filter.'}</div>`}</div>`;
   document.querySelectorAll('.tools select').forEach(el=>el.onchange=()=>{state.f[el.dataset.f]=el.value;docs()});
   drawSel();
@@ -558,7 +558,7 @@ function drawDoc(){
   ${dupBox(d)}${review}${whoBox(d)}${revisitBox(d)}<div id="docsug"></div>${collBox(d)}<div id="formbox" class="${!d.reviewed&&!editing?'hide':''}">
   <label>Title</label><input id="f_title" value="${esc(d.title)}">
   <div class="row2"><div><label>Document date</label><input type="date" id="f_doc_date" value="${d.doc_date||''}"></div>
-    <div><label>Due / expires</label><input type="date" id="f_due_date" value="${d.due_date||''}"></div></div>
+    <div><label>Due, expires or appointment</label><input type="date" id="f_due_date" value="${d.due_date||''}"></div></div>
   <div class="row2"><div><label>From</label><input id="f_correspondent" list="corrs" value="${esc(d.correspondent||'')}"><datalist id="corrs">${state.meta.correspondents.map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist></div>
     <div><label>Type</label><select id="f_doc_type" onchange="moneyFields()">${state.meta.all_types.map(t=>`<option ${t===d.doc_type?'selected':''}>${esc(t)}</option>`).join('')}</select></div></div>
   <div class="row2" id="moneyrow"><div id="tybox"><label>Tax year</label><input id="f_tax_year" placeholder="2025/26" value="${esc(d.tax_year||'')}"></div>

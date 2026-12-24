@@ -35,6 +35,7 @@ var (
 		"Payslip":                  regexp.MustCompile(`(?i)net pay|take[- ]home|net payment`),
 		"Bank statement":           regexp.MustCompile(`(?i)closing balance|new balance|statement balance|balance carried forward`),
 		"Insurance":                regexp.MustCompile(`(?i)premium`),
+		"Tenancy agreement":        regexp.MustCompile(`(?i)\brent(?:al)?\b`),
 		"Utility bill":             regexp.MustCompile(`(?i)amount due|please pay`),
 		"Council tax bill":         regexp.MustCompile(`(?i)total amount payable|amount payable for the year`),
 	}

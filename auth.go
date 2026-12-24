@@ -33,10 +33,10 @@ const (
 	sessionCookie  = "lb_session"
 	sessionLife    = 30 * 24 * time.Hour
 	sessionIdle    = 7 * 24 * time.Hour
-	minPassword    = 10
+	minPassword    = 12
 	pbkdf2Rounds   = 600_000
 	lockoutAfter   = 5
-	lockoutMaximum = 15 * time.Minute
+	lockoutMaximum = 24 * time.Hour
 	limiterSize    = 20_000
 	keepFailed     = 2000 // failed sign-ins remembered
 )
@@ -48,6 +48,7 @@ type User struct {
 	Admin    bool   `json:"admin"`
 	TOTP     bool   `json:"two_step"`
 	Disabled bool   `json:"disabled"`
+	Weak     bool   `json:"weak_password"` // was too easy to guess when they last signed in; only they are told
 }
 
 type userKey struct{}
@@ -100,8 +101,8 @@ func defaultOwner(q Q) int64 {
 func loadUser(q Q, where string, args ...any) (User, string, bool) {
 	var u User
 	var hash, secret string
-	err := q.QueryRow("select id,username,name,admin,disabled,pass_hash,coalesce(totp_secret,'') from users where "+where, args...).
-		Scan(&u.ID, &u.Username, &u.Name, &u.Admin, &u.Disabled, &hash, &secret)
+	err := q.QueryRow("select id,username,name,admin,disabled,pass_hash,coalesce(totp_secret,''),weak from users where "+where, args...).
+		Scan(&u.ID, &u.Username, &u.Name, &u.Admin, &u.Disabled, &hash, &secret, &u.Weak)
 	u.TOTP = secret != ""
 	return u, hash, err == nil
 }
@@ -136,7 +137,7 @@ func checkPassword(hash, pw string) bool {
 
 var dummyHash = sync.OnceValue(func() string { return hashPassword("no such user") })
 
-func passwordProblem(pw, username string) string {
+func passwordProblem(pw, username, name string) string {
 	if len([]rune(pw)) < minPassword {
 		return fmt.Sprintf("Use at least %d characters (a few unrelated words works well)", minPassword)
 	}
@@ -145,6 +146,9 @@ func passwordProblem(pw, username string) string {
 	}
 	if strings.EqualFold(pw, username) {
 		return "Don't use your username as your password"
+	}
+	if commonPassword(pw, username, name) {
+		return "That is too easy to guess. Try three or more unrelated words, such as an animal, a food and a tool"
 	}
 	return ""
 }
@@ -214,8 +218,11 @@ func (l *limiter) fail(key string, after int) {
 	a.fails++
 	a.last = time.Now()
 	if a.fails >= after {
-		d := 30 * time.Second << min(a.fails-after, 10)
-		a.until = time.Now().Add(min(d, lockoutMaximum))
+		longest := lockoutMaximum
+		if key == "server" { // before there are accounts no device is known, so strangers could shut the owner out
+			longest = time.Hour
+		}
+		a.until = time.Now().Add(min(30*time.Second<<min(a.fails-after, 12), longest))
 	}
 }
 
@@ -254,9 +261,22 @@ func (l *limiter) ok(key string) {
 	delete(l.m, key)
 }
 
+func waitWords(d time.Duration) string {
+	n, unit := int(d.Seconds())+1, "second"
+	if d >= 90*time.Minute {
+		n, unit = int(d.Hours()+0.99), "hour"
+	} else if d >= 90*time.Second {
+		n, unit = int(d.Minutes()+0.99), "minute"
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprint(n, " ", unit)
+}
+
 func tooMany(w http.ResponseWriter, d time.Duration) {
 	w.Header().Set("Retry-After", fmt.Sprint(int(d.Seconds())+1))
-	httpErr(w, 429, fmt.Sprintf("Too many wrong attempts. Try again in %s.", d.Round(time.Second)+time.Second))
+	httpErr(w, 429, fmt.Sprintf("Too many wrong attempts. Try again in %s.", waitWords(d)))
 }
 
 // ---------------------------------------------------------------- sessions
@@ -341,6 +361,7 @@ func signOutEverywhere(uid int64, keep *http.Request) {
 		}
 	}
 	_, _ = DB.Exec("delete from sessions where user_id=? and token_hash!=?", uid, k)
+	forgetDevices(uid, keep)
 }
 
 func logSignin(r *http.Request, username, what string) {
@@ -513,6 +534,9 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"accounts": accounts, "locked": true, "user": nil})
 		return
 	}
+	if u := userOf(r); u != nil {
+		rememberDevice(w, r, u)
+	}
 	writeJSON(w, 200, map[string]any{"accounts": accounts, "locked": locked, "server_password": password() != "", "user": userOf(r),
 		"connection": connectionKind(r), "encrypted_files": encOn()})
 }
@@ -534,7 +558,7 @@ func (n *newUser) check() string {
 	if n.Name == "" {
 		n.Name = n.Username
 	}
-	return passwordProblem(n.Password, n.Username)
+	return passwordProblem(n.Password, n.Username, n.Name)
 }
 
 // setupAccounts creates the first (administrator) account and hands it everything already stored.
@@ -620,13 +644,23 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	here, anywhere := "login|"+limitKey(r)+"|"+name, "user|"+name
-	if d := max(s.limit.wait(here), s.limit.wait(anywhere)); d > 0 {
+	device := knownDevice(r, name)
+	if device != "" { // counted by itself, so other people's wrong tries don't shut this device out
+		here = "device|" + device + "|" + name
+	}
+	if d := s.limit.wait(here); d > 0 {
+		tooMany(w, d)
+		return
+	}
+	if d := s.limit.wait(anywhere); d > 0 && device == "" {
 		tooMany(w, d)
 		return
 	}
 	// Count the attempt before checking it, or a burst of guesses would all be let through together.
 	s.limit.fail(here, lockoutAfter)
-	s.limit.fail(anywhere, lockoutAfter*4)
+	if device == "" {
+		s.limit.fail(anywhere, lockoutAfter*2)
+	}
 	u, hash, found := loadUser(DB, "username=?", name)
 	if !found {
 		hash = dummyHash() // take as long as for a real user, so usernames cannot be probed by timing
@@ -642,7 +676,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if u.TOTP {
 		if strings.TrimSpace(in.Code) == "" {
 			s.limit.refund(here) // not reset: that would allow endless guesses at the code
-			s.limit.refund(anywhere)
+			if device == "" {
+				s.limit.refund(anywhere)
+			}
 			writeJSON(w, 200, map[string]any{"need_code": true})
 			return
 		}
@@ -657,7 +693,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		_, _ = DB.Exec("update users set totp_last=? where id=?", step, u.ID)
 	}
 	s.limit.ok(here)
-	s.limit.ok(anywhere)
+	if device == "" { // otherwise each sign-in would hand strangers fresh guesses
+		s.limit.ok(anywhere)
+	}
+	if weak := commonPassword(in.Password, u.Username, u.Name); weak != u.Weak {
+		_, _ = DB.Exec("update users set weak=? where id=?", weak, u.ID)
+	}
 	logSignin(r, name, "signed in")
 	if err := startSession(w, r, u.ID); err != nil {
 		httpErr(w, 500, err.Error())
@@ -680,6 +721,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, me *User) {
 	for _, row := range queryMaps(DB, "select id from users order by id") {
 		u, _, _ := loadUser(DB, "id=?", row["id"])
 		if me.Admin {
+			u.Weak = false // theirs to know
 			out = append(out, u)
 		} else {
 			out = append(out, map[string]any{"id": u.ID, "name": u.Name})
@@ -735,11 +777,11 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request, me *User) {
 		return
 	}
 	if in.Password != nil {
-		if msg := passwordProblem(*in.Password, u.Username); msg != "" {
+		if msg := passwordProblem(*in.Password, u.Username, u.Name); msg != "" {
 			httpErr(w, 422, msg)
 			return
 		}
-		_, _ = DB.Exec("update users set pass_hash=?, totp_secret=null, totp_pending=null where id=?", hashPassword(*in.Password), u.ID)
+		_, _ = DB.Exec("update users set weak=0, pass_hash=?, totp_secret=null, totp_pending=null where id=?", hashPassword(*in.Password), u.ID)
 		signOutEverywhere(u.ID, nil)
 		logSignin(r, u.Username, "password reset by "+me.Username)
 	}
@@ -776,11 +818,11 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, me *User
 	if !readJSON(w, r, &in) || !s.confirmPassword(w, me, in.Current) {
 		return
 	}
-	if msg := passwordProblem(in.New, me.Username); msg != "" {
+	if msg := passwordProblem(in.New, me.Username, me.Name); msg != "" {
 		httpErr(w, 422, msg)
 		return
 	}
-	_, _ = DB.Exec("update users set pass_hash=? where id=?", hashPassword(in.New), me.ID)
+	_, _ = DB.Exec("update users set weak=0, pass_hash=? where id=?", hashPassword(in.New), me.ID)
 	signOutEverywhere(me.ID, r)
 	logSignin(r, me.Username, "password changed")
 	writeJSON(w, 200, map[string]any{"ok": true})
@@ -845,7 +887,7 @@ func resetPassword(username string) (string, error) {
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
 	pw := base64.RawURLEncoding.EncodeToString(b)
-	if _, err := DB.Exec("update users set pass_hash=?, totp_secret=null, totp_pending=null, disabled=0 where id=?", hashPassword(pw), u.ID); err != nil {
+	if _, err := DB.Exec("update users set weak=0, pass_hash=?, totp_secret=null, totp_pending=null, disabled=0 where id=?", hashPassword(pw), u.ID); err != nil {
 		return "", err
 	}
 	signOutEverywhere(u.ID, nil)

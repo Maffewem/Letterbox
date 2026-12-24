@@ -41,10 +41,14 @@ create table if not exists direct_debits(
 create table if not exists users(
   id integer primary key, username text not null unique collate nocase, name text not null,
   pass_hash text not null, admin integer not null default 0, disabled integer not null default 0,
-  totp_secret text, totp_pending text, totp_last integer not null default 0, created text not null);
+  totp_secret text, totp_pending text, totp_last integer not null default 0, created text not null,
+  weak integer not null default 0);
 create table if not exists sessions(
   token_hash text primary key, user_id integer not null,
   seen integer not null, expires integer not null);
+create table if not exists devices(
+  token_hash text not null, user_id integer not null references users(id) on delete cascade, seen integer not null,
+  primary key(token_hash, user_id));
 create table if not exists signins(id integer primary key, ts text not null, username text, ip text, what text);
 create table if not exists document_tags(
   document_id integer references documents(id) on delete cascade,
@@ -139,7 +143,7 @@ func openDB() (*sql.DB, error) {
 		}
 	}
 	for _, c := range [][3]string{ // upgrade: accounts and "whose is this"
-		{"documents", "owner_id", "integer"}, {"documents", "shared", "integer not null default 0"}, {"documents", "person", "text"}, {"documents", "keys_v", "integer not null default 0"}, {"documents", "paid_on", "text"},
+		{"documents", "owner_id", "integer"}, {"documents", "shared", "integer not null default 0"}, {"documents", "person", "text"}, {"documents", "keys_v", "integer not null default 0"}, {"documents", "paid_on", "text"}, {"users", "weak", "integer not null default 0"},
 		{"collections", "owner_id", "integer"}, {"events", "owner_id", "integer"},
 	} {
 		if has, err := tableHasColumn(db, c[0], c[1]); err != nil {

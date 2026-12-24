@@ -279,7 +279,9 @@ Then add the others.
   and does not hide anything.
 * Files from the `consume` folder and email-in go to the first administrator, privately.
 * Rules apply to the whole household, and everyone can see them. Collection names must be unique across the household.
-* Two-step sign-in (an authenticator app), a sign-in history, sign-out, and a growing delay after wrong passwords are built in.
+* **Password requirements:** at least 12 characters; not a common word, a name or a keyboard pattern, even with numbers or symbols added; not your own name or username. Capitals and symbols are optional. Three or more unrelated words is a good choice. The check happens on your server. Existing passwords keep working, but anyone whose password is easy to guess is asked on Home to change it.
+* **Wrong tries:** 5 from one connection, or 10 for one account from anywhere, then a wait that starts at 30 seconds and doubles up to a day: about 20 tries on the first day, then about one a day. Devices you have signed in on before are not held up by other people's wrong tries. Restarting Letterbox clears the waits.
+* Two-step sign-in (an authenticator app), a sign-in history and sign-out are built in.
 * Scripts that sent `UKDOCS_PASSWORD` as a header stop working once accounts exist.
 
 **What an administrator can reach.** They cannot open private documents in the app, but they can reset passwords, download

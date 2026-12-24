@@ -79,6 +79,9 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(ctx)
 	}()
+	if !hasAccounts(DB) && password() != "" && commonPassword(password()) {
+		log.Printf("WARNING: UKDOCS_PASSWORD is easy to guess. Use three or more unrelated words.")
+	}
 	if password() == "" && !hasAccounts(DB) {
 		log.Printf("WARNING: no password is set, so anyone who can reach %s can open everything. Set UKDOCS_PASSWORD or create an account.", addr)
 	}

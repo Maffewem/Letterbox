@@ -142,6 +142,7 @@ input,select,textarea{width:100%;padding:7px 9px;border:1px solid var(--line);bo
 .tick:has(details){align-items:flex-start}.tick details{flex:1;min-width:0}.tick summary{display:flex;gap:12px;justify-content:space-between;padding:10px 0;cursor:pointer;list-style:none;overflow-wrap:anywhere}.tick summary::-webkit-details-marker{display:none}.tick .why{flex:none;color:var(--brand);font-size:13px}.tick details p{margin:0 0 10px}
 .undo{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--okbg);color:var(--ok);border-radius:10px;padding:8px 8px 8px 14px;margin-bottom:12px;overflow-wrap:anywhere}.undo .btn{color:var(--ink);flex:none}
 .due{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.due:last-of-type{border-bottom:0}.due .dm{flex:1;min-width:0;overflow-wrap:anywhere}.due .da{flex:none;text-align:right}.due .btn{flex:none}.sub2{margin-top:16px}.sub2 h3{margin:0;font-size:14px}
+.rules{margin:6px 0 0;padding-left:18px}.rules li{margin:2px 0}
 h1.pt{font-size:26px;margin:0 0 4px;letter-spacing:-.025em}p.sub{margin:0 0 16px;color:var(--mute)}
 .today{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:linear-gradient(135deg,var(--brand),color-mix(in srgb,var(--brand) 55%,#000));color:#fff;border-radius:18px;padding:20px 22px;margin-bottom:16px}
 .today.clear{background:linear-gradient(135deg,var(--ok),color-mix(in srgb,var(--ok) 60%,#000))}
@@ -306,6 +307,7 @@ function drawGate(){const g=$('#gate');
       location.reload()}catch(x){$('#g_e').textContent=x.message}};
   (g.querySelector('input')).focus()}
 async function signOut(){const left=unfinished().length;if(left&&!confirm(`Signing out removes ${left==1?'your unfinished scan':`your ${left} unfinished scans`} from this device. Sign out?`))return;await draftDrop(drafts.map(d=>d.id));try{localStorage.removeItem('lb_recent')}catch{}await api('/api/logout',{method:'POST'});location.hash='';location.reload()}
+const pwRules=`<ul class="rules small mute"><li>At least 12 characters</li><li>Not a common word, a name or a keyboard pattern, even with numbers or symbols added</li><li>Not your own name or username</li><li>Capitals and symbols are optional. Three or more unrelated words is a good choice</li></ul>`;
 const pwField=(id,label,ac='new-password')=>`<label for="${id}">${label}</label><input id="${id}" type="password" autocomplete="${ac}">`;
 async function account(){
   sess=await api('/api/session');const u=sess.user;
@@ -313,18 +315,18 @@ async function account(){
     <div class="card pf" style="max-width:460px"><h2>Give each person their own sign-in</h2>
     <p class="mute small">Everything already stored becomes yours. New documents are private to whoever adds them until they share them with the household.</p>
     <form autocomplete="off" onsubmit="setupAccounts();return false"><label for="a_n">Your name</label><input id="a_n" name="a_n" autocomplete="off"><label for="a_u">Username</label><input id="a_u" name="a_u" autocomplete="off" autocapitalize="none" spellcheck="false">
-    ${pwField('a_p','Password (at least 10 characters)')}${pwField('a_p2','Password again')}
+    ${pwField('a_p','Password')}${pwRules}${pwField('a_p2','Password again')}
     <div class="bar"><button class="btn pri">Create my account</button>${sess.server_password?'<button type="button" class="btn" onclick="signOut()">Sign out</button>':''}</div></form></div>${secBox()}`;return}
   const [people,log]=await Promise.all([api('/api/users'),api('/api/signins')]);
   $('#main').innerHTML=`<h1 class="pt">People &amp; sign-in</h1><div class="grid g2">
   <div class="card pf"><h2>${esc(u.name)}</h2><p class="mute small">Signed in as ${esc(u.username)}${u.admin?' · administrator':''}</p>
     <div class="bar"><button class="btn" onclick="signOut()">Sign out</button></div>
-    <h2>Change password</h2><form onsubmit="changePassword();return false">${pwField('p_c','Current password','current-password')}${pwField('p_n','New password')}<div class="bar"><button class="btn">Change password</button></div></form>
+    <h2>Change password</h2><form onsubmit="changePassword();return false">${pwField('p_c','Current password','current-password')}${pwField('p_n','New password')}${pwRules}<div class="bar"><button class="btn">Change password</button></div></form>
     <h2>Two-step sign-in ${u.two_step?'<span class="chip ok">On</span>':'<span class="chip">Off</span>'}</h2>
     <p class="mute small">Asks for a code from an authenticator app on your phone as well as your password.</p>
     ${pwField('t_p','Current password','current-password')}<div class="bar"><button class="btn" onclick="twoStep('${u.two_step?'off':'start'}')">${u.two_step?'Turn off':'Set up'}</button></div><div id="t_box"></div></div>
   <div class="card pf"><h2>People</h2><table>${people.map(p=>`<tr><td>${esc(p.name)}${p.username?`<br><span class="mute small">${esc(p.username)}${p.admin?' · administrator':''}${p.disabled?' · switched off':''}</span>`:''}</td><td style="text-align:right">${u.admin&&p.id!==u.id?`<button class="btn" onclick="resetFor(${p.id})">Reset password</button> <button class="btn" onclick="setDisabled(${p.id},${!p.disabled})">${p.disabled?'Switch on':'Switch off'}</button>`:''}</td></tr>`).join('')}</table>
-    ${u.admin?`<h2>Add someone</h2><form autocomplete="off" onsubmit="addPerson();return false"><label for="n_n">Name</label><input id="n_n" name="n_n" autocomplete="off"><label for="n_u">Username</label><input id="n_u" name="n_u" autocomplete="off" autocapitalize="none" spellcheck="false">${pwField('n_p','Temporary password (they can change it)')}<div class="bar"><button class="btn pri">Add person</button></div></form>`:''}</div>
+    ${u.admin?`<h2>Add someone</h2><form autocomplete="off" onsubmit="addPerson();return false"><label for="n_n">Name</label><input id="n_n" name="n_n" autocomplete="off"><label for="n_u">Username</label><input id="n_u" name="n_u" autocomplete="off" autocapitalize="none" spellcheck="false">${pwField('n_p','Temporary password (they can change it)')}${pwRules}<div class="bar"><button class="btn pri">Add person</button></div></form>`:''}</div>
   </div><div class="card" style="margin-top:16px"><h2>Sign-in history</h2><table><tr><th>When</th><th>Who</th><th>What</th><th>From</th></tr>${log.slice(0,30).map(x=>`<tr><td>${dmyt(x.ts)}</td><td>${esc(x.username)}</td><td>${esc(x.what)}</td><td class="mute small">${esc(x.ip)}</td></tr>`).join('')}</table></div>${secBox()}<p class="small mute">${verLine(state.meta.version)}</p>`}
 const secBox=()=>`<div class="card" style="margin-top:16px"><h2>Encryption</h2><table>
   <tr><td>This connection</td><td>${{'post-quantum':'<span class="chip ok">Post-quantum HTTPS</span>',https:'<span class="chip ok">HTTPS</span> <span class="mute small">This browser did not offer post-quantum key exchange.</span>',proxy:'<span class="chip ok">HTTPS</span> <span class="mute small">Between this browser and your proxy. Letterbox cannot see how the proxy reaches the server, or whether it is post-quantum.</span>',http:'<span class="chip warn">Not encrypted</span>'}[sess.connection==='http'&&location.protocol==='https:'?'proxy':sess.connection]||''}</td></tr>
@@ -338,7 +340,7 @@ async function twoStep(action){const r=await post('/api/account/two-step',{actio
   $('#t_box').innerHTML=`<p class="small">In your authenticator app choose “enter a setup key” and type this:</p><p><code style="word-break:break-all;font-size:16px">${esc(r.secret.match(/.{1,4}/g).join(' '))}</code></p><p class="small"><a href="${esc(r.uri)}">Or tap here on the phone that has the app</a></p><label for="t_c">Then enter the 6-digit code it shows</label><input id="t_c" inputmode="numeric" maxlength="7"><div class="bar"><button class="btn pri" onclick="twoStepConfirm()">Turn on</button></div>`}
 async function twoStepConfirm(){if(await post('/api/account/two-step',{action:'confirm',code:$('#t_c').value})){toast('Two-step sign-in is on');account()}}
 async function addPerson(){if(await post('/api/users',{name:$('#n_n').value,username:$('#n_u').value,password:$('#n_p').value})){toast('Added');account()}}
-async function resetFor(id){const p=prompt('New temporary password (at least 10 characters). They will be signed out and two-step sign-in is removed.');
+async function resetFor(id){const p=prompt('New temporary password (at least 12 characters, not a common word or name). They will be signed out and two-step sign-in is removed.');
   if(p&&await post('/api/users/'+id,{password:p},'PATCH')){toast('Password reset');account()}}
 async function setDisabled(id,disabled){if(await post('/api/users/'+id,{disabled},'PATCH'))account()}
 function whoBox(d){const mine=d.mine!==false;
@@ -355,6 +357,7 @@ function todayCard(m,rem,rdy){
   const t=m.totals,late=rem.filter(r=>r.bill&&r.bill.state==='late'),soon=rem.filter(r=>r.days<=7&&!late.includes(r)&&!(r.bill&&r.bill.state==='debit')),acts=[];
   const hd=(m.held||{}).docs||0;if(hd)acts.push({k:'Sort',h:`${hd} imported document${hd==1?'':'s'} waiting to be sorted`,p:'Held in their own group until you have been through them.',b:'Sort them',f:"go('collections')"});
   const bk=m.backup||{},be=bk.error||(bk.cloud||{}).error;if(be)acts.push({k:'Backup',h:'The last backup had a problem',p:esc(be),b:'See backups',f:"go('backups')"});
+  if(sess.user&&sess.user.weak_password)acts.unshift({k:'Safety',h:'Your password is easy to guess',p:'Change it to three or more unrelated words. It is all that protects your documents'+(sess.user.two_step?', apart from your two-step code.':'.'),b:'Change it',f:"go('account')"});
   if(late.length)acts.push({k:'Late',h:`${late.length} bill${late.length==1?' is':'s are'} late`,p:esc(late[0].title)+(late.length>1?` and ${late.length-1} more`:'')+'. Already paid? Mark it and it goes away.',b:'Open it',f:`openDoc(${late[0].id})`});
   if(t.inbox)acts.push({k:'Check',h:`${t.inbox} document${t.inbox==1?'':'s'} to check`,p:`About ${Math.max(1,Math.round(t.inbox*12/60))} min: one tap each when the details are right.`,b:'Start reviewing',f:'startReview()'});
   if(soon.length)acts.push({k:'Due soon',h:`${soon.length} thing${soon.length==1?'':'s'} due within a week`,p:esc(soon[0].title)+(soon.length>1?` and ${soon.length-1} more`:''),b:'Open it',f:`openDoc(${soon[0].id})`});

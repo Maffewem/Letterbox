@@ -94,7 +94,11 @@ func makeBackupLocked() (BackupInfo, error) {
 	if err := roomFor(outDir, librarySize()); err != nil {
 		return BackupInfo{}, err
 	}
-	name := fmt.Sprintf("letterbox-backup-%s.zip", time.Now().UTC().Format("20060102-150405"))
+	// Times are kept to the second, and a document counts as backed up if it was added by the backup's time.
+	// So let that second finish first: nothing can be added within it and be missed by the snapshot below.
+	at := time.Now()
+	time.Sleep(time.Until(at.Truncate(time.Second).Add(time.Second)))
+	name := fmt.Sprintf("letterbox-backup-%s.zip", at.UTC().Format("20060102-150405"))
 	if encOn() {
 		name += encSuffix
 	}

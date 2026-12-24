@@ -64,7 +64,7 @@ func collectionList(q Q, uid int64) []map[string]any {
 	}
 	rows := queryMaps(q, `select c.id, c.name, c.kind, c.note, c.created, c.sorted_at,
 		count(d.id) n, coalesce(sum(d.reviewed=0),0) unreviewed, coalesce(sum(d.physical!='shredded'),0) paper,
-		min(case when d.due_date>=? then d.due_date end) next_due, max(d.added) last_added
+		min(case when d.due_date>=? and d.paid_on is null then d.due_date end) next_due, max(d.added) last_added
 		from collections c left join collection_documents x on x.collection_id=c.id
 		left join `+docsFor(uid)+` d on d.id=x.document_id and d.archived=0
 		group by c.id `+having+` order by c.kind='batch' desc, coalesce(max(d.added), c.created) desc`, today)

@@ -199,6 +199,15 @@ Tap **Scan**. With a secure (https) address the live camera opens: hold the phon
 - **Low detail** marks pages under about 130 dots per inch. Where the browser allows it, Letterbox takes a full photo by itself when the live picture isn't detailed enough.
 - The thresholds for "sharp enough" were tuned on synthetic photos, so they may need adjusting after real-world use (`quality()` in `static/index.html`).
 
+## Bills
+
+Home lists what there is **to pay**, with a total, apart from **dates** such as appointments and expiries.
+
+- Press **Paid** and today's date is recorded and the bill leaves the list. **Undo** puts it back. Letterbox only keeps track: it never makes payments.
+- A bill you have not marked as paid stays on the list as late. Old paperwork doesn't: a bill already more than 30 days overdue when you add it is taken as settled.
+- Open a bill and tick **I pay … by Direct Debit** to show all your bills from that sender under "By Direct Debit", with the date the money leaves. They are never late. In a household, each person sets this for their own bills.
+- For council tax paid in instalments, the first instalment is shown when the bill gives its amount. Later instalments are not tracked.
+
 ## Getting rid of the paper
 
 Each document gets a *shred verdict*. Paper is "ready" only when **all** hold:
@@ -207,6 +216,9 @@ Each document gets a *shred verdict*. Paper is "ready" only when **all** hold:
 3. A backup made *after* the document was added exists.
 4. The type isn't one where the original matters (wills/LPAs, passports, driving licences & other ID, birth/marriage certificates, title deeds,
    V5C, education certificates are always "keep the original"; unrecognised types need an explicit override).
+
+The **Paper** page lists what is safe to shred, with a tick box for each, and shows each outstanding step once with the papers waiting for it.
+If you tick one by mistake, press **Undo**, or open the document later and press *Recorded by mistake*.
 
 The server enforces this (HTTP 409 otherwise) and every shred/delete/backup is written to the Activity log.
 Each type shows a suggested minimum retention (e.g. HMRC records ~6 years) – **practical guidance, not legal advice.**

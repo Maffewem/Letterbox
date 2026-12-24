@@ -29,12 +29,15 @@ create table if not exists documents(
   physical_at text, verified_at text, mirror_path text,
   review_on text, archived integer not null default 0,
   deep integer not null default 0, edited integer not null default 0,
-  owner_id integer, shared integer not null default 0, person text, keys_v integer not null default 0);
+  owner_id integer, shared integer not null default 0, person text, keys_v integer not null default 0, paid_on text);
 create table if not exists doc_keys(
   document_id integer not null references documents(id) on delete cascade,
   kind text not null, key text not null, label text not null, primary key(document_id, kind, key));
 create index if not exists ix_doc_keys on doc_keys(kind, key);
 create table if not exists suggestion_dismissed(user_id integer not null, id text not null, primary key(user_id, id));
+create table if not exists direct_debits(
+  owner_id integer not null, correspondent_id integer not null references correspondents(id) on delete cascade,
+  primary key(owner_id, correspondent_id));
 create table if not exists users(
   id integer primary key, username text not null unique collate nocase, name text not null,
   pass_hash text not null, admin integer not null default 0, disabled integer not null default 0,
@@ -136,7 +139,7 @@ func openDB() (*sql.DB, error) {
 		}
 	}
 	for _, c := range [][3]string{ // upgrade: accounts and "whose is this"
-		{"documents", "owner_id", "integer"}, {"documents", "shared", "integer not null default 0"}, {"documents", "person", "text"}, {"documents", "keys_v", "integer not null default 0"},
+		{"documents", "owner_id", "integer"}, {"documents", "shared", "integer not null default 0"}, {"documents", "person", "text"}, {"documents", "keys_v", "integer not null default 0"}, {"documents", "paid_on", "text"},
 		{"collections", "owner_id", "integer"}, {"events", "owner_id", "integer"},
 	} {
 		if has, err := tableHasColumn(db, c[0], c[1]); err != nil {
@@ -161,6 +164,9 @@ func openDB() (*sql.DB, error) {
 		return nil, err
 	}
 	if err := catchUp(db); err != nil {
+		return nil, err
+	}
+	if err := startBills(db); err != nil {
 		return nil, err
 	}
 	return db, nil

@@ -645,6 +645,10 @@ func analyse(text, filename string, today time.Time) Analysis {
 		Correspondent: corr, TaxYear: taxYear, Reference: findReference(text), Meta: metaFor(text, docType)}
 	if appointment {
 		a.Meta["appointment"] = dateOnly(due)
+	} else if hasDue && !idTypes[docType] {
+		if m := dueMeaning(text, due); m != "" {
+			a.Meta[m] = dateOnly(due)
+		}
 	}
 	if hasDate {
 		a.DocDate = dateOnly(docDate)

@@ -572,6 +572,9 @@ func (s *Server) setupAccounts(w http.ResponseWriter, r *http.Request) {
 		if _, err := t.Exec("update suggestion_dismissed set user_id=?", id); err != nil {
 			return err
 		}
+		if _, err := t.Exec("update direct_debits set owner_id=?", id); err != nil {
+			return err
+		}
 		return nil
 	})
 	if err == errNotFound {

@@ -138,6 +138,7 @@ func docDict(q Q, id, uid int64, full bool) (map[string]any, bool) {
 	d["has_thumb"] = str(row["thumb_path"]) != ""
 	d["retention"] = retentionMap(str(row["doc_type"]), str(row["doc_date"]), str(row["tax_year"]), str(row["added"]))
 	d["shred"] = shredOf(d, safeBackup(q))
+	d["bill"] = billFor(q, row)
 	if full {
 		d["content"] = row["content"]
 		d["similar"] = similarDocs(q, id, uid)
@@ -181,6 +182,7 @@ func newServer(index []byte) http.Handler {
 	m.HandleFunc("PATCH /api/documents/{id}", s.doc(s.patchDoc))
 	m.HandleFunc("DELETE /api/documents/{id}", s.doc(s.deleteDoc))
 	m.HandleFunc("POST /api/documents/{id}/reanalyse", s.doc(s.reanalyse))
+	m.HandleFunc("POST /api/documents/{id}/direct-debit", s.doc(s.setDebit))
 	m.HandleFunc("GET /api/documents/{id}/file", s.doc(s.getFile))
 	m.HandleFunc("GET /api/documents/{id}/thumb", s.doc(s.getThumb))
 	m.HandleFunc("GET /api/documents/{id}/suggest-rule", s.doc(s.suggestRule))
@@ -909,33 +911,6 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) reminders(w http.ResponseWriter, r *http.Request) {
-	days := qInt(r, "days", 90)
-	today := time.Now()
-	lo, hi := today.AddDate(0, 0, -30).Format("2006-01-02"), today.AddDate(0, 0, days).Format("2006-01-02")
-	idHi := today.AddDate(0, 0, max(days, 183)).Format("2006-01-02")
-	var idTs []any
-	ph := ""
-	for t := range idTypes {
-		idTs = append(idTs, t)
-		ph += ",?"
-	}
-	args := append(append([]any{lo, hi}, idTs...), lo, idHi)
-	rows := queryMaps(DB, `select d.id,d.title,d.due_date,d.doc_type,d.amount,c.name correspondent,json_extract(d.uk_meta,'$.appointment') appointment
-		from `+docsFor(uidOf(r))+` d left join correspondents c on c.id=d.correspondent_id
-		where d.archived=0 and (d.due_date between ? and ? or (d.doc_type in (`+ph[1:]+`) and d.due_date between ? and ?))
-		order by d.due_date`, args...)
-	t0 := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
-	for _, r := range rows {
-		if d, ok := parseDay(str(r["due_date"])); ok {
-			r["days"] = int(d.Sub(t0).Hours() / 24)
-			r["expiry"] = idTypes[str(r["doc_type"])]
-			r["appointment"] = r["due_date"] == r["appointment"]
-		}
-	}
-	writeJSON(w, 200, rows)
-}
-
 func (s *Server) shredList(w http.ResponseWriter, r *http.Request) {
 	verdict := r.URL.Query().Get("verdict")
 	lb := safeBackup(DB)
@@ -1235,7 +1210,8 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		AddTags    []string `json:"add_tags"`
 		RemoveTags []string `json:"remove_tags"`
 		Reviewed   *bool    `json:"reviewed"`
-		Shredded   bool     `json:"shredded"`
+		Shredded   *bool    `json:"shredded"` // false takes back a mistaken "shredded"
+		Paid       *bool    `json:"paid"`
 		AddToColl  int64    `json:"add_collection"`
 		RemoveColl int64    `json:"remove_collection"`
 		Shared     *bool    `json:"shared"`
@@ -1274,7 +1250,24 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			title := str(rows[0]["title"])
-			if b.Shredded {
+			if b.Paid != nil {
+				if why, err := setPaid(t, i, *b.Paid); err != nil {
+					return err
+				} else if why != "" {
+					skipped = append(skipped, map[string]any{"id": i, "title": title, "why": why})
+					continue
+				}
+			}
+			if b.Shredded != nil && !*b.Shredded {
+				res, err := t.Exec("update documents set physical='unknown', physical_at=? where id=? and physical='shredded'", nowStr(), i)
+				if err != nil {
+					return err
+				}
+				if n, _ := res.RowsAffected(); n > 0 {
+					logEvent(t, &i, title, "shredding undone", "")
+				}
+			}
+			if b.Shredded != nil && *b.Shredded {
 				d, _ := docDict(t, i, uid, false)
 				a := shredOf(d, lb)
 				if a.Verdict != "ready" {

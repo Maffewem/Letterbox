@@ -135,6 +135,13 @@ input,select,textarea{width:100%;padding:7px 9px;border:1px solid var(--line);bo
 @media(max-width:600px){main{padding:12px}header{gap:8px;padding:8px 12px}.btn{padding:9px 14px}}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 
+.gap{margin-bottom:16px}.stack{display:grid;gap:16px;align-content:start}.sh{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}.sh>.btn{flex:none}.tot{font-size:20px;line-height:1.2}
+.step{padding:14px 0;border-top:1px solid var(--line)}.step:last-child{padding-bottom:0}.names{list-style:none;margin:8px 0 0;padding:0}.names li{padding:4px 0;overflow-wrap:anywhere}
+.tick{display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);min-height:44px}.tick:last-child{border-bottom:0}.tick>a{flex:none;padding:10px 4px}
+.tick label{flex:1;min-width:0;display:flex;gap:12px;align-items:center;margin:0;padding:10px 0;font-size:15px;color:var(--ink);cursor:pointer;overflow-wrap:anywhere}.tick input{width:20px;height:20px;flex:none;margin:0}
+.tick:has(details){align-items:flex-start}.tick details{flex:1;min-width:0}.tick summary{display:flex;gap:12px;justify-content:space-between;padding:10px 0;cursor:pointer;list-style:none;overflow-wrap:anywhere}.tick summary::-webkit-details-marker{display:none}.tick .why{flex:none;color:var(--brand);font-size:13px}.tick details p{margin:0 0 10px}
+.undo{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--okbg);color:var(--ok);border-radius:10px;padding:8px 8px 8px 14px;margin-bottom:12px;overflow-wrap:anywhere}.undo .btn{color:var(--ink);flex:none}
+.due{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.due:last-of-type{border-bottom:0}.due .dm{flex:1;min-width:0;overflow-wrap:anywhere}.due .da{flex:none;text-align:right}.due .btn{flex:none}.sub2{margin-top:16px}.sub2 h3{margin:0;font-size:14px}
 h1.pt{font-size:26px;margin:0 0 4px;letter-spacing:-.025em}p.sub{margin:0 0 16px;color:var(--mute)}
 .today{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:linear-gradient(135deg,var(--brand),color-mix(in srgb,var(--brand) 55%,#000));color:#fff;border-radius:18px;padding:20px 22px;margin-bottom:16px}
 .today.clear{background:linear-gradient(135deg,var(--ok),color-mix(in srgb,var(--ok) 60%,#000))}
@@ -246,7 +253,7 @@ function mark(v){document.querySelectorAll('#nav a,#tabs a[data-v]').forEach(a=>
 function go(v){if(location.hash!=='#'+v)history.pushState(null,'','#'+v);route()}
 function route(){const h=location.hash.slice(1);
   if(h.startsWith('doc/')){if(!state.meta)render();showDoc(+h.slice(4));return}
-  hideDrawer();const was=state.v;state.v=VIEWS.includes(h)?h:'home';if(was==='docs'&&state.v!=='docs')setF({});if(state.v!=='docs')selOff(true);mark(state.v);render()}
+  checking=false;hideDrawer();const was=state.v;state.v=VIEWS.includes(h)?h:'home';if(was==='docs'&&state.v!=='docs')setF({});if(state.v!=='docs')selOff(true);if(was!==state.v)undone=null;mark(state.v);render()}
 addEventListener('popstate',route);
 /* ---------- search box: instant results + suggestions ---------- */
 const recent=()=>{try{return JSON.parse(localStorage.getItem('lb_recent')||'[]')}catch{return[]}};
@@ -345,9 +352,10 @@ const addMonths=n=>{const d=new Date();d.setMonth(d.getMonth()+n);return d.toISO
 const I=n=>`<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 async function startReview(cid){const r=await api('/api/documents?reviewed=false&limit=200&sort=-added'+(cid?'&collection='+cid:''));if(!r.items.length){toast('Nothing to review');return}queue=r.items.map(d=>d.id);history.pushState(null,'','#doc/'+queue[0]);showDoc(queue[0])}
 function todayCard(m,rem,rdy){
-  const t=m.totals,soon=rem.filter(r=>r.days<=7),acts=[];
+  const t=m.totals,late=rem.filter(r=>r.bill&&r.bill.state==='late'),soon=rem.filter(r=>r.days<=7&&!late.includes(r)&&!(r.bill&&r.bill.state==='debit')),acts=[];
   const hd=(m.held||{}).docs||0;if(hd)acts.push({k:'Sort',h:`${hd} imported document${hd==1?'':'s'} waiting to be sorted`,p:'Held in their own group until you have been through them.',b:'Sort them',f:"go('collections')"});
   const bk=m.backup||{},be=bk.error||(bk.cloud||{}).error;if(be)acts.push({k:'Backup',h:'The last backup had a problem',p:esc(be),b:'See backups',f:"go('backups')"});
+  if(late.length)acts.push({k:'Late',h:`${late.length} bill${late.length==1?' is':'s are'} late`,p:esc(late[0].title)+(late.length>1?` and ${late.length-1} more`:'')+'. Already paid? Mark it and it goes away.',b:'Open it',f:`openDoc(${late[0].id})`});
   if(t.inbox)acts.push({k:'Check',h:`${t.inbox} document${t.inbox==1?'':'s'} to check`,p:`About ${Math.max(1,Math.round(t.inbox*12/60))} min: one tap each when the details are right.`,b:'Start reviewing',f:'startReview()'});
   if(soon.length)acts.push({k:'Due soon',h:`${soon.length} thing${soon.length==1?'':'s'} due within a week`,p:esc(soon[0].title)+(soon.length>1?` and ${soon.length-1} more`:''),b:'Open it',f:`openDoc(${soon[0].id})`});
   if(m.revisit&&m.revisit.due)acts.push({k:'Revisit',h:`${m.revisit.due} document${m.revisit.due==1?'':'s'} to keep or archive`,p:'You asked to be reminded: still needed, or time to archive?',b:'Have a look',f:"setF({revisit:'due'});go('docs')"});
@@ -374,9 +382,9 @@ async function home(){
   ${todayCard(m,rem,rdy)}
   <div class="hero"><button class="btn pri big" onclick="openScan()">${I('camera')} Scan a document</button><button class="btn big" onclick="pick.click()">${I('upload')} Upload files</button></div>
   ${rdy.length?`<div class="card" style="margin-bottom:16px;border-color:var(--ok)"><h2 class="h2i" style="color:var(--ok)">${I('check')} Shred day: ${rdy.length} original${rdy.length==1?' is':'s are'} safe to shred</h2>
-    <p class="mute small" style="margin-top:-4px">Scanned, checked and backed up. Shred them (cross-cut), then tap the button so Letterbox records it.</p>
+    <p class="mute small" style="margin-top:-4px">Scanned, checked and backed up. Shred the paper (cross-cut), then tick each one off.</p>
     <p class="small">${rdy.slice(0,5).map(i=>esc(i.title)).join(' · ')}${rdy.length>5?` · and ${rdy.length-5} more`:''}</p>
-    <div class="bar"><button class="btn pri" onclick="bulkShred(${JSON.stringify(rdy.map(i=>i.id))})">I've shredded all ${rdy.length}</button><button class="btn" onclick="go('paper')">See the list</button></div></div>`:''}
+    <div class="bar"><button class="btn pri" onclick="go('paper')">Tick off what you've shredded</button></div></div>`:''}
   ${!t.docs?`<div class="card welcome" style="margin-bottom:16px"><h2>Getting started</h2><ol><li><b>Scan or upload</b> a letter, bill or certificate.</li><li><b>Check the details</b> that were filled in for you (date, sender, type).</li><li><b>Back up</b>, then use <b>Paper</b> to see which originals are safe to shred.</li></ol></div>`:''}
   ${!m.ocr_available?`<div class="banner small"><b>OCR is off.</b> Scanned pages and photos can be stored but not searched. Install Tesseract (<code>brew install tesseract</code> on a Mac, <code>apt install tesseract-ocr</code> on Linux) and restart. ${m.needs_ocr?`${m.needs_ocr} document(s) are waiting for it.`:''}</div>`:''}
   <div class="stats">
@@ -385,7 +393,7 @@ async function home(){
     <div class="stat static" ${isAdmin()?'':'hidden'}><span class="mute small">Backup</span><span style="font-size:18px;font-weight:600;margin:4px 0">${m.last_safe_backup?'Backed up':'Not safely backed up'}</span>${lb}<span><button class="btn pri" id="bk">Back up now</button> <span class="small mute" id="bkm"></span></span><a class="small" href="#backups" style="margin-top:6px">${m.backup?m.backup.every==='off'?'Schedule is off':(m.backup.every==='daily'?'Every day':'Every Sunday')+' at '+hh(m.backup.hour):'Backups'}</a></div>
   </div>
   <div class="grid g2">
-    <div class="card"><h2>Coming up</h2>${rem.length?`<table>${rem.map(r=>`<tr class="row" onclick="openDoc(${r.id})"><td>${dmy(r.due_date)}<br><span class="chip ${r.days<0?'bad':r.days<=14?'warn':''}">${r.days<0?-r.days+' days ago':r.days===0?'today':r.days>60?'in '+Math.round(r.days/30)+' months':'in '+r.days+' days'}</span></td><td>${r.appointment||r.expiry?`<span class="mute small">${r.appointment?'Appointment':'Expires'}</span><br>`:''}${esc(r.title)}${r.amount?'<br><span class="mute small">'+gbp(r.amount)+'</span>':''}</td></tr>`).join('')}</table>`:'<p class="mute">Nothing due in the next 90 days. Payment, expiry and appointment dates are picked up automatically.</p>'}</div>
+    <div class="stack">${comingUp(rem)}</div>
     <div class="card"><h2>By year</h2>${m.years.length?yrs('year',m.years.slice(0,6))+(m.years.length>6?'<p class="mute small">Older years are in the Year filter on Documents.</p>':''):'<p class="mute">Nothing yet.</p>'}
       ${m.tax_years.length?`<h2 style="margin-top:18px">Tax years <span class="mute small" style="font-weight:400">Money papers only, 6 Apr – 5 Apr</span></h2>${yrs('tax_year',m.tax_years.slice(0,6))}
       <p class="small"><a href="/api/export.csv?tax_year=${encodeURIComponent(m.current_tax_year)}">Download ${m.current_tax_year} list for your accountant (CSV)</a></p>`:''}</div>
@@ -520,8 +528,8 @@ async function bulkShred(ids){
 
 /* ---------- document drawer ---------- */
 let cur=null;
-function openDoc(id){queue=state.v==='docs'&&state.list.includes(id)?state.list.slice():[id];history.pushState(null,'','#doc/'+id);showDoc(id)}
-let editing=false;const pre={};
+function openDoc(id){checking=false;queue=state.v==='docs'&&state.list.includes(id)?state.list.slice():[id];history.pushState(null,'','#doc/'+id);showDoc(id)}
+let editing=false,checking=false;const pre={};
 async function showDoc(id){cur=pre[id]||await api('/api/documents/'+id);delete pre[id];editing=cur.reviewed;drawDoc();
   const n=queue[queue.indexOf(id)+1];if(n!=null&&!pre[n])api('/api/documents/'+n).then(d=>pre[n]=d).catch(()=>{});$('#drawer').classList.add('on');document.body.style.overflow='hidden'}
 function hideDrawer(){$('#drawer').classList.remove('on');$('#prev').innerHTML='';document.body.style.overflow=''}
@@ -554,7 +562,10 @@ function drawDoc(){
   const m=state.meta,verdict={ready:['ok','Ready to shred','Every check has passed.'],keep:['bad','Keep the paper original',r.basis],pending:['warn','Not yet safe to shred',''],shredded:['ok','Paper original destroyed','Recorded in the activity log.']}[s.verdict];
   const meta=d.uk_meta||{},qi=queue.indexOf(d.id),more=qi>=0&&qi<queue.length-1;
   const miss=[!d.correspondent&&'sender',!d.doc_date&&'date',d.doc_type==='Other'&&'type'].filter(Boolean);
-  const review=!d.reviewed&&!editing?`<div class="box review"><div class="small mute">${queue.length>1&&qi>=0?`Reviewing ${qi+1} of ${queue.length}`:'Check what was filled in'}</div>
+  const scan=checking&&!d.verified_at?`<div class="box review"><div class="small mute">${queue.length>1&&qi>=0?`Checking scan ${qi+1} of ${queue.length}`:'Check the scan'}</div>
+    <div class="sum"><b>${esc(d.title)}</b></div><p class="small" style="margin:0">Look through ${d.pages>1?`all ${d.pages} pages`:'the page'}. Is it all there and readable?</p>
+    <div class="bar"><button class="btn pri" id="scanyes" onclick="scanGood()">Yes, it's all there</button><button class="btn" onclick="nextDoc()">${more?'Skip':'Leave it'}</button></div></div>`:'';
+  const review=!scan&&!d.reviewed&&!editing?`<div class="box review"><div class="small mute">${queue.length>1&&qi>=0?`Reviewing ${qi+1} of ${queue.length}`:'Check what was filled in'}</div>
     <div class="sum"><b>${esc(d.correspondent||'Sender not found')}</b> · ${esc(d.doc_type)}<br>${d.doc_date?dmy(d.doc_date):'No date found'}${d.amount!=null?' · '+gbp(d.amount):''}${d.tax_year?' · Tax year '+esc(d.tax_year):''}</div>
     <div class="cf">${[['Sender',!!d.correspondent],['Date',!!d.doc_date],['Type',d.doc_type!=='Other'],...(d.amount!=null||(m.money_types.includes(d.doc_type)&&(meta.amounts||[]).length)?[['Amount',d.amount!=null]]:[])].map(([n,ok])=>`<span class="${ok?'':'no'}"><i></i>${n}${ok?' found':' check'}</span>`).join('')}</div>
     ${miss.length?`<div class="small" style="color:var(--warn)">Couldn't find: ${miss.join(', ')}. Tap Edit details to add it.</div>`:''}
@@ -564,7 +575,7 @@ function drawDoc(){
   <div class="bar" style="margin-top:0"><button class="btn" onclick="closeDoc()">← Back</button>
     <button class="btn mo" onclick="$('#prev').classList.toggle('hide')"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg> Show / hide scan</button>
     <a class="btn" href="/api/documents/${d.id}/file?download=true">Download</a></div>
-  ${dupBox(d)}${review}${whoBox(d)}${revisitBox(d)}<div id="docsug"></div>${collBox(d)}<div id="formbox" class="${!d.reviewed&&!editing?'hide':''}">
+  ${dupBox(d)}${scan||review}${billBox(d)}${whoBox(d)}${revisitBox(d)}<div id="docsug"></div>${collBox(d)}<div id="formbox" class="${!d.reviewed&&!editing?'hide':''}">
   <label>Title</label><input id="f_title" value="${esc(d.title)}">
   <div class="row2"><div><label>Document date</label><input type="date" id="f_doc_date" value="${d.doc_date||''}"></div>
     <div><label>Due, expires or appointment</label><input type="date" id="f_due_date" value="${d.due_date||''}"></div></div>
@@ -588,7 +599,7 @@ function drawDoc(){
       <li class="${st.backed_up?'d':''}">In a backup kept off this server's disk</li>
       ${'cloud_copy' in st?`<li class="${st.cloud_copy?'d':''}">Copied to your cloud folder</li>`:''}
       <li class="${st.original_not_needed?'d':''}">Paper original has no legal value</li></ul>`}
-    ${s.verdict==='shredded'?'':`<div class="bar">
+    ${s.verdict==='shredded'?'<div class="bar"><button class="btn" onclick="unshred()">Recorded by mistake</button></div>':`<div class="bar">
       <button class="btn" onclick="save({verified:${!d.verified_at}},true)">${d.verified_at?'Un-verify':'I\'ve checked the scan'}</button>
       ${st.backed_up?'':'<button class="btn" onclick="backupNow()">Back up now</button>'}
       <button class="btn bad" ${s.verdict==='ready'?'':'disabled'} onclick="shred()">I've shredded the paper</button></div>
@@ -614,7 +625,7 @@ async function saveNext(){try{const before=cur.correspondent||'',id=cur.id;
   const d=await api('/api/documents/'+id,{method:'PATCH',json:{...fields(),reviewed:true}});state.meta=await api('/api/meta');
   if((d.correspondent||'')!==before&&d.correspondent)offerRule(id);cur=d;await nextDoc()}catch(e){toast(e.message)}}
 (()=>{let x0,y0,box;const side=document.getElementById('side');
-side.addEventListener('touchstart',e=>{box=e.target.closest('.box.review');if(!box||e.target.closest('input,button,label'))return box=null;x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
+side.addEventListener('touchstart',e=>{box=e.target.closest('.box.review');if(!box||checking||e.target.closest('input,button,label'))return box=null;x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
 side.addEventListener('touchmove',e=>{if(!box)return;const dx=e.touches[0].clientX-x0;if(Math.abs(dx)>10&&Math.abs(e.touches[0].clientY-y0)<40){box.style.transform=`translateX(${dx/2}px)`;box.style.background=dx>0?'color-mix(in srgb,var(--ok) 18%,var(--card))':'color-mix(in srgb,var(--warn) 18%,var(--card))'}},{passive:true});
 side.addEventListener('touchend',e=>{if(!box)return;const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0,b=box;box=null;b.style.transform='';b.style.background='';
   if(Math.abs(dy)<50&&Math.abs(dx)>90){if(dx>0)lookRight();else{editing=true;drawDoc()}}})})();
@@ -686,25 +697,71 @@ async function saveSchedule(){if(await post('/api/backup/schedule',{every:$('#b_
 async function shred(){
   if(!confirm('Only confirm once the paper has actually been destroyed. This is written to the activity log.'))return;
   try{cur=await api('/api/documents/'+cur.id,{method:'PATCH',json:{physical:'shredded'}});drawDoc();toast('Recorded. Shred it securely (cross-cut) — the digital copy is now the record.')}catch(e){toast(e.message+(e.detail&&e.detail.reasons?': '+e.detail.reasons.join(' '):''))}}
+async function unshred(){try{await bulkAll([cur.id],{shredded:false});cur=await api('/api/documents/'+cur.id);drawDoc();state.meta=await api('/api/meta');toast('Undone: the paper still exists')}catch(e){toast(e.message)}}
 async function del(){if(!confirm('Delete the digital copy permanently? Make sure you still have the paper or a backup.'))return;await api('/api/documents/'+cur.id,{method:'DELETE'});closeDoc()}
 
 /* ---------- paper checklist ---------- */
+let undone=null; // what was just recorded (papers or bills), so it can be taken back
+const undoBar=k=>undone&&undone.k===k?`<div class="undo" role="status"><span>${esc(undone.t)}</span><button class="btn" onclick="takeBack()">Undo</button></div>`:'';
+async function takeBack(){const u=undone;if(!u)return;undone=null;try{await bulkAll(u.ids,u.k==='paper'?{shredded:false}:{paid:false});toast('Undone')}catch(e){toast(e.message)}await render()}
+async function bulkAll(ids,body){const out={done:0,skipped:[]};for(let i=0;i<ids.length;i+=500){const r=await api('/api/documents/bulk',{method:'POST',json:{ids:ids.slice(i,i+500),...body}});out.done+=r.done;out.skipped.push(...r.skipped)}return out}
+const docLink=i=>`<a href="#doc/${i.id}">${esc(i.title)}</a>`;
+const nameList=l=>`<ul class="names">${l.slice(0,5).map(i=>`<li>${docLink(i)}</li>`).join('')}</ul>${l.length>5?`<details><summary class="small">Show ${l.length-5} more</summary><ul class="names">${l.slice(5).map(i=>`<li>${docLink(i)}</li>`).join('')}</ul></details>`:''}`;
+function checkScans(ids){queue=ids;checking=true;history.pushState(null,'','#doc/'+ids[0]);showDoc(ids[0])}
+async function scanGood(){const b=$('#scanyes');if(b)b.disabled=true;try{cur=await api('/api/documents/'+cur.id,{method:'PATCH',json:{verified:true}});state.meta=await api('/api/meta');await nextDoc()}catch(e){toast(e.message);if(b)b.disabled=false}}
+function tickCount(){const all=[...document.querySelectorAll('.tick input')],n=all.filter(x=>x.checked).length;$('#shgo').disabled=!n;$('#shgo').textContent=n?`I've shredded ${n===1?'this one':'these '+n}`:"I've shredded these";$('#shall').textContent=n===all.length?'Untick all':'Tick all'}
+function tickAll(){const all=[...document.querySelectorAll('.tick input')],on=!all.every(x=>x.checked);all.forEach(x=>x.checked=on);tickCount()}
+async function shredTicked(){const ids=[...document.querySelectorAll('.tick input:checked')].map(x=>+x.value);if(!ids.length)return;$('#shgo').disabled=true;
+  try{const r=await bulkAll(ids,{shredded:true}),no=new Set(r.skipped.map(x=>x.id)),did=ids.filter(i=>!no.has(i));
+    undone=did.length?{k:'paper',ids:did,t:`${did.length} paper${did.length==1?'':'s'} recorded as shredded.`}:null;
+    if(r.skipped.length)toast(`${r.skipped.length} not recorded. “${r.skipped[0].title}”: ${r.skipped[0].why}`)}catch(e){toast(e.message)}
+  await render()}
 async function paper(){
-  const r=await api('/api/shred');
+  const r=await api('/api/shred');if(state.v!=='paper')return;
   const g={ready:[],pending:[],keep:[]};r.items.forEach(i=>(g[i.shred.verdict]||g.pending).push(i));
-  const tbl=(rows,why)=>rows.length?`<table>${rows.map(i=>`<tr class="row" onclick="openDoc(${i.id})"><td>${esc(i.title)}<br><span class="mute small">${esc(i.doc_type)} · ${dmy(i.doc_date)}</span></td><td class="small">${why(i)}</td></tr>`).join('')}</table>`:'<p class="mute">None.</p>';
-  $('#main').innerHTML=`<h1 class="pt">Paper</h1><p class="sub">A document's paper original appears under “Ready” only when it is scanned, you've checked the scan, it is in a backup kept off this server, and it isn't a type that normally needs the original. ${r.last_backup?'Last backup '+dmyt(r.last_backup)+'.':'No backup yet.'}</p>
-  <div class="grid g3">
-   <div class="card"><h2 class="h2i"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> Ready to shred (${g.ready.length})</h2>${tbl(g.ready,i=>'All checks passed')}${g.ready.length?`<div class="bar"><button class="btn pri" onclick="bulkShred(${JSON.stringify(g.ready.map(i=>i.id))})">I've shredded all ${g.ready.length}</button></div>`:''}</div>
-   <div class="card"><h2>Steps outstanding (${g.pending.length})</h2>${tbl(g.pending,i=>i.shred.reasons.map(esc).join('<br>'))}</div>
-   <div class="card"><h2 class="h2i"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> Keep the original (${g.keep.length})</h2>${tbl(g.keep,i=>esc(i.retention.basis))}</div></div>
-  <p class="small mute" style="margin-top:16px">This is practical guidance, not legal advice. HMRC accepts digital copies of records, but some originals — wills, passports, deeds, certificates — are best kept on paper. Use a cross-cut shredder and keep the backup somewhere other than this computer.</p>`;
+  const need=f=>g.pending.filter(f),st=k=>need(i=>i.shred.steps[k]===false),ad=isAdmin(),c=state.meta.cloud||{};
+  const scan=st('verified'),bk=st('backed_up'),cl=st('cloud_copy'),typ=need(i=>i.retention.original==='check');
+  const step=(l,h,p,b)=>l.length?`<div class="step"><div class="sh"><div><b>${h} (${l.length})</b><div class="mute small">${p}</div></div>${b}</div>${nameList(l)}</div>`:'';
+  $('#main').innerHTML=`<h1 class="pt">Paper</h1><p class="sub">Which originals you can shred, and what the rest are waiting for.</p>${undoBar('paper')}
+  <div class="card gap"><h2 class="h2i">${I('check')} Safe to shred (${g.ready.length})</h2>${g.ready.length?`<p class="mute small">Scanned, checked and backed up. Shred the paper first, then tick it off here.</p>
+    <div class="ticks">${g.ready.map(i=>`<div class="tick"><label><input type="checkbox" value="${i.id}" onchange="tickCount()"><span>${esc(i.title)}</span></label><a class="small" href="#doc/${i.id}" aria-label="Open ${esc(i.title)}">Open</a></div>`).join('')}</div>
+    <div class="bar"><button class="btn pri" id="shgo" disabled onclick="shredTicked()">I've shredded these</button><button class="btn" id="shall" onclick="tickAll()">Tick all</button></div>`:`<p class="mute">Nothing yet.${g.pending.length?' The steps below get papers here.':''}</p>`}</div>
+  ${g.pending.length?`<div class="card gap"><h2>Not yet (${g.pending.length})</h2>
+    ${step(scan,'Check the scan','Look through every page: is it all there and readable?',`<button class="btn pri" onclick="checkScans(${JSON.stringify(scan.map(i=>i.id))})">Check ${scan.length==1?'it':'all '+scan.length}</button>`)}
+    ${step(typ,'Choose what it is',"Letterbox doesn't recognise these, so it can't tell whether the original matters. Open each one and pick its type.",'')}
+    ${step(bk,'Back up','A copy has to be kept somewhere other than this server first.',ad?'<button class="btn pri" onclick="doBackup()">Back up now</button>':'<span class="mute small">Ask whoever runs Letterbox</span>')}
+    ${step(cl,'Copy to your cloud storage',c.enabled?'This happens by itself every few minutes.':'Not in your cloud folder yet.',!c.enabled&&ad?'<button class="btn pri" onclick="syncMirror()">Copy now</button>':'')}</div>`:''}
+  ${g.keep.length?`<div class="card gap"><h2 class="h2i">${I('lock')} Keep the original (${g.keep.length})</h2><p class="mute small">The paper itself matters for these. The scan is only a copy.</p>
+    <div class="ticks">${g.keep.map(i=>`<div class="tick"><details><summary><span>${esc(i.title)}</span><span class="why">Why?</span></summary><p class="mute small">${esc(i.retention.basis)}</p></details><a class="small" href="#doc/${i.id}" aria-label="Open ${esc(i.title)}">Open</a></div>`).join('')}</div></div>`:''}
+  <p class="small mute">This is practical guidance, not legal advice. ${r.last_backup?'Last copy kept elsewhere: '+dmyt(r.last_backup)+'.':'No copy is known to be kept elsewhere yet.'} Use a cross-cut shredder.</p>`;
 }
+/* ---------- bills ---------- */
+async function payBill(ids,t){try{const r=await bulkAll(ids,{paid:true});if(!r.done)throw new Error(r.skipped[0]?r.skipped[0].why:'Not recorded');undone={k:'bill',ids,t}}catch(e){toast(e.message)}await render()}
+const whenChip=n=>`<span class="chip ${n<0?'bad':n<=14?'warn':''}">${n<0?`${-n} day${n==-1?'':'s'} ago`:n===0?'today':n===1?'tomorrow':n>60?'in '+Math.round(n/30)+' months':'in '+n+' days'}</span>`;
+const lateChip=n=>n<0?`<span class="chip bad">${-n} day${n==-1?'':'s'} late</span>`:whenChip(n);
+function comingUp(rem){
+  const pay=rem.filter(r=>r.bill&&r.bill.state!=='debit'),dd=rem.filter(r=>r.bill&&r.bill.state==='debit'),dates=rem.filter(r=>!r.bill),late=pay.filter(r=>r.days<0);
+  const sum=l=>l.reduce((a,r)=>a+(r.bill.amount||0),0),amt=b=>b.amount==null?'<span class="mute small">No amount found</span>':`<b>${gbp(b.amount)}</b>${b.instalment?'<br><span class="mute small">one instalment</span>':''}`;
+  const row=(r,chip,btn)=>`<div class="due"><div class="dm">${docLink(r)}<div class="mute small">${btn==null?'Leaves your account':r.bill?'Pay by':r.appointment?'Appointment':r.expiry?'Expires':'Due'} ${dmy(r.due_date)} ${chip}</div></div>${r.bill?`<div class="da">${amt(r.bill)}</div>`:''}${btn||''}</div>`;
+  return `<div class="card"><div class="sh"><h2>To pay</h2>${pay.length?`<b class="tot">${gbp(sum(pay))}</b>`:''}</div>${undoBar('bill')}
+    ${pay.map(r=>row(r,lateChip(r.days),`<button class="btn" data-t="${esc(r.title)}" aria-label="Mark ${esc(r.title)} as paid" onclick="payBill([${r.id}],'Marked as paid: '+this.dataset.t)">Paid</button>`)).join('')||'<p class="mute">No bills waiting.</p>'}
+    ${late.length>2?`<div class="bar"><button class="btn" onclick="payBill(${JSON.stringify(late.map(r=>r.id))},'${late.length} late bills marked as paid.')">Mark all ${late.length} late ones as paid</button></div>`:''}
+    ${dd.length?`<div class="sh sub2"><h3>By Direct Debit</h3><b>${gbp(sum(dd))}</b></div>${dd.map(r=>row(r,whenChip(r.days).replace('warn',''),null)).join('')}`:''}
+    ${pay.length||dd.length?'<p class="mute small" style="margin-bottom:0">Letterbox only keeps track. It never makes payments.</p>':''}</div>
+  <div class="card"><h2>Dates</h2>${dates.map(r=>row(r,whenChip(r.days),'')).join('')||'<p class="mute">Nothing in the next 90 days. Expiry and appointment dates are picked up automatically.</p>'}</div>`}
+function billBox(d){const b=d.bill;if(!b||b.state==='old')return '';
+  const own=d.mine!==false&&d.correspondent,when=dmy(d.due_date),a=b.amount==null?'':gbp(b.amount)+(b.instalment?' (one instalment)':'');
+  const head={due:`To pay: ${a||'amount not found'} by ${when}`,late:`Late: ${a||'amount not found'} was due ${when}`,paid:`Paid on ${dmy(b.paid_on)}`,debit:`${a||'Amount not found'} leaves your account on ${when}`,taken:`${a||'Payment'} was due to leave your account on ${when}`}[b.state];
+  return `<div class="box ${b.state==='late'?'bad':''}"><b>${head}</b>
+    ${b.state==='paid'||!b.direct_debit?`<div class="bar" style="margin:8px 0 0"><button class="btn ${b.state==='paid'?'':'pri'}" onclick="docPaid(${b.state!=='paid'})">${b.state==='paid'?'Not paid after all':'Mark as paid'}</button></div>`:''}
+    ${own?`<label class="chk"><input type="checkbox" ${b.direct_debit?'checked':''} onchange="docDebit(this)"> I pay ${esc(d.correspondent)} by Direct Debit</label>`:''}</div>`}
+async function docPaid(paid){try{const r=await bulkAll([cur.id],{paid});if(!r.done)throw new Error(r.skipped[0].why);cur=await api('/api/documents/'+cur.id);drawDoc();toast(paid?'Marked as paid':'Back on your list to pay')}catch(e){toast(e.message)}}
+async function docDebit(el){try{cur=await api(`/api/documents/${cur.id}/direct-debit`,{method:'POST',json:{on:el.checked}});drawDoc();toast(el.checked?`All your bills from ${cur.correspondent} now show as Direct Debit`:'Direct Debit turned off')}catch(e){toast(e.message);el.checked=!el.checked}}
 
 /* ---------- activity ---------- */
 // Activity entries are stored in short technical words; these turn them into plain English, old entries included.
 const DID={ingested:['Added','plus'],'read in detail':['Read in detail','eye'],'deep read failed':['Could not be read in detail','x'],verified:['Scan checked','check'],unverified:['Scan check removed','x'],
-  'paper shredded':['Paper shredded','paper'],deleted:['Deleted','x'],archived:['Archived','paper'],unarchived:['Taken out of the archive','paper'],'shared with household':['Shared with the household','eye'],'made private':['Made private','lock'],
+  'paper shredded':['Paper shredded','paper'],'shredding undone':['Shredding taken back','paper'],'bill paid':['Bill marked as paid','check'],'bill marked unpaid':['Bill marked as not paid','x'],'direct debit on':['Set to Direct Debit','check'],'direct debit off':['Direct Debit turned off','x'],deleted:['Deleted','x'],archived:['Archived','paper'],unarchived:['Taken out of the archive','paper'],'shared with household':['Shared with the household','eye'],'made private':['Made private','lock'],
   backup:['Backed up','cloud'],'backup failed':['Backup failed','x'],'cloud backup connected':['Cloud backup connected','cloud'],'cloud backup disconnected':['Cloud backup disconnected','x'],
   'rules applied':['Rules applied','tag'],'collection created':['Collection created','grid'],'collection removed':['Collection removed','x'],'batch sorted':['Import sorted','check'],'zip imported':['Zip file imported','upload']};
 const HOW={upload:'Uploaded',email:'Came in by email','consume folder':'From the watched folder'};

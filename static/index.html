@@ -41,6 +41,7 @@
 #cambot{position:relative;margin-top:auto;display:flex;align-items:center;justify-content:space-between;padding:14px 18px calc(18px + env(safe-area-inset-bottom));background:linear-gradient(#0000,#000b)}
 #camshut{width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:#fff3;cursor:pointer;padding:0}#camshut:active{background:#fff}
 #cam.good #camshut{border-color:#22c55e}
+#camios{position:relative;margin:auto auto 0}#camios+#cambot{margin-top:0}#camios.hide+#cambot{margin-top:auto}#cam #camios{background:#000b}
 #camthumb{width:64px;height:64px;border-radius:10px;border:2px solid #fff6;background:#222 center/cover;position:relative;overflow:hidden}
 #camthumb b{position:absolute;right:3px;bottom:3px;background:#000a;border-radius:99px;padding:0 7px;font-size:13px}
 #camflash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}#camflash.on{animation:fl .25s}@keyframes fl{from{opacity:.8}to{opacity:0}}
@@ -48,7 +49,7 @@
 .tray{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:8px 0}
 .tray .pg{border:1px solid var(--line);border-radius:10px;padding:6px;background:var(--bg)}
 .tray .pg .im{height:150px;display:flex;align-items:center;justify-content:center;background:var(--chip);border-radius:6px;overflow:hidden}.tray .pg img{max-width:100%;max-height:100%}
-.tray .pg .ctl{display:flex;justify-content:space-between;gap:2px;margin-top:6px}.tray .pg .ctl .btn{min-height:34px;padding:4px 8px;flex:1}
+.tray .pg .ctl{display:flex;justify-content:space-between;gap:2px;margin-top:6px}.tray .pg .ctl .btn{min-height:34px;min-width:0;padding:4px 0;flex:1}
 .tray .pg .ctl .btn .ic{margin:0}.tray .cap{font-size:12px;margin-top:4px}
 .ic{width:1.15em;height:1.15em;vertical-align:-.2em;flex:none}.btn .ic{margin-right:4px}.h2i{display:flex;align-items:center;gap:8px}.chip .ic{width:.8em;height:.8em;vertical-align:-.05em}
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--mute:#667085;--line:#e3e7ee;--brand:#2f5fd0;--brand-ink:#fff;
@@ -201,12 +202,14 @@ main a[href]:not(.btn),#side a[href]:not(.btn){color:var(--brand)}.card,.box,.ba
 </nav>
 
 <div id="drawer"><div id="panel"><div id="prev"></div><div id="side"></div></div></div>
+<input id="iospick" type="file" accept="application/pdf,.pdf" multiple hidden>
 <input id="snap" type="file" accept="image/*" capture="environment" hidden>
 <div id="scan" style="position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:40;padding:16px"><div class="card" style="width:min(520px,100%);max-height:92vh;overflow:auto" id="scanbox"></div></div>
 <div id="drop">Drop files to add them</div>
 <div id="cam" class="hide"><video id="camv" playsinline muted></video><svg id="camsvg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet"><polygon id="campoly" points=""/></svg><div id="camflash"></div>
  <div id="camtop"><button class="btn" id="camx">Close</button><label><input type="checkbox" id="camauto" checked> Auto-capture</label></div>
  <div id="camhint">Starting camera…</div>
+ <button class="btn hide" id="camios" onclick="phoneScan()">Trouble? Use the iPhone scanner</button>
  <div id="cambot"><div id="camthumb"></div><button id="camshut" aria-label="Take photo"></button><button class="btn pri" id="camdone">Done</button></div></div>
 <div id="toast"></div><div id="up" class="hide"></div><div id="selbar" class="selbar hide"></div><div id="hint"></div>
 
@@ -992,7 +995,7 @@ async function startCam(){
   let stream;try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false})}catch{return false}
   const v=$('#camv');v.srcObject=stream;try{await v.play()}catch{}
   cam={stream,tick:0,good:0,last:null,armed:true,busy:false,t:null,since:0};
-  $('#cam').classList.remove('hide','good');document.body.style.overflow='hidden';camThumb();camTick();return true}
+  $('#cam').classList.remove('hide','good');$('#camios').classList.toggle('hide',!IOS);document.body.style.overflow='hidden';camThumb();camTick();return true}
 function stopCam(){if(!cam)return;clearTimeout(cam.t);cam.stream.getTracks().forEach(t=>t.stop());cam=null;$('#camv').srcObject=null;$('#cam').classList.add('hide');document.body.style.overflow=''}
 function camThumb(){const n=scanPages.length,t=$('#camthumb');t.style.backgroundImage=n?`url(${scanPages[n-1].url})`:'';t.innerHTML=n?`<b>${n}</b>`:''}
 function setHint(t,good){$('#camhint').textContent=t;$('#cam').classList.toggle('good',!!good)}
@@ -1043,15 +1046,35 @@ function drawScan(msg){
     <div class="ctl">${b(i,'left',`movePage(${i},-1)`,'Move earlier',i===0)}${b(i,'rotl',`rotatePage(${i},-1)`,'Rotate left')}${b(i,'rotr',`rotatePage(${i},1)`,'Rotate right')}${b(i,'right',`movePage(${i},1)`,'Move later',i===n-1)}${b(i,'x',`dropPage(${i})`,'Remove page')}</div></div>`).join('')}</div>`
     :'<p class="mute">Take a photo of each page, flat on a darker surface.</p>'}
   <div class="bar"><button class="btn" onclick="addMore()"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg> ${n?'Add pages':'Take photo'}</button>
+  ${IOS?'<button class="btn" onclick="phoneScan()">iPhone scanner</button>':''}
   <button class="btn pri" ${n?'':'disabled'} onclick="reviewScan(0)">Review &amp; save · ${n} page${n==1?'':'s'}</button>
   <button class="btn" onclick="closeScan()">Cancel</button></div>`}
 function addMore(){if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.isSecureContext){$('#scan').style.display='none';startCam().then(ok=>{if(!ok){$('#scan').style.display='flex';$('#snap').click()}})}else $('#snap').click()}
+/* fallback: the iPhone's own scanner. A web page can't open it, so it goes through the Files app; its pages then join the same tray */
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let scanRun=0;
+function phoneScan(msg){stopCam();const n=scanPages.length;
+  $('#scanbox').innerHTML=`<h2>Use the iPhone scanner</h2>${msg?`<div class="banner small">${esc(msg)}</div>`:''}
+  <ol style="padding-left:20px;line-height:1.6"><li>Open the <b>Files</b> app, tap <b>•••</b>, then <b>Scan Documents</b>.</li><li>Scan every page, then save.</li><li>Come back here and choose the scan.</li></ol>
+  <p class="mute small">The pages appear here for you to check, the same as pages from the live camera.${n?` The ${n} page${n==1?'':'s'} you already have will be kept.`:''}</p>
+  <div class="bar"><button class="btn pri" onclick="$('#iospick').click()">Choose the scan</button>
+  <button class="btn" onclick="${n?'drawScan()':'openScan()'}">Back</button><button class="btn" onclick="closeScan()">Cancel</button></div>`;
+  $('#scan').style.display='flex'}
+$('#iospick').onchange=async e=>{const fs=[...e.target.files],run=++scanRun;e.target.value='';if(!fs.length)return;
+  const say=t=>{if(run===scanRun)$('#scanbox').innerHTML=`<h2>Reading your scan</h2><p class="mute">${t}</p><div class="bar"><button class="btn" onclick="closeScan()">Cancel</button></div>`};
+  try{const got=[];
+    for(const f of fs){const fd=new FormData();fd.append('file',f);say('Sending…');
+      const j=await xhrPost('/api/scan/pages',fd,p=>say(p<1?`Sending… ${Math.round(p*100)}%`:'Getting the pages ready…'));
+      for(const b of j.pages)got.push(new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:'image/jpeg'}))}
+    if(run!==scanRun)return;   // cancelled meanwhile
+    got.forEach(blob=>pushPage({blob,flat:true}));drawScan()}
+  catch(x){if(run===scanRun)phoneScan(x.message)}};
 function movePage(i,d){const j=i+d;if(j<0||j>=scanPages.length)return;[scanPages[i],scanPages[j]]=[scanPages[j],scanPages[i]];drawScan()}
 function dropPage(i){URL.revokeObjectURL(scanPages[i].url);scanPages.splice(i,1);scanPages.length?drawScan():closeScan()}
 async function rotatePage(i,dir){const p=scanPages[i],bm=await createImageBitmap(p.blob),c=document.createElement('canvas');c.width=bm.height;c.height=bm.width;
   const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(dir*Math.PI/2);x.drawImage(bm,-bm.width/2,-bm.height/2);
   const blob=await blobOf(c);URL.revokeObjectURL(p.url);scanPages[i]={...p,blob,url:URL.createObjectURL(blob)};drawScan()}
-function closeScan(){stopCam();scanPages.forEach(p=>URL.revokeObjectURL(p.url));scanPages=[];$('#scan').style.display='none'}
+function closeScan(){scanRun++;stopCam();scanPages.forEach(p=>URL.revokeObjectURL(p.url));scanPages=[];$('#scan').style.display='none'}
 $('#snap').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;toast('Straightening…');try{await addPhoto(f)}catch(x){toast('Could not read that photo')}drawScan();$('#scan').style.display='flex'};
 /* approval step: look at every page full size before anything is saved */
 let rv={i:0,seen:new Set()};

@@ -96,3 +96,5 @@ func callList(h http.Handler, path string) (int, []map[string]any) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	return rec.Code, out
 }
+
+func jsonInto(w *httptest.ResponseRecorder, v any) error { return json.Unmarshal(w.Body.Bytes(), v) }

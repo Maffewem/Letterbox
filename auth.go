@@ -419,7 +419,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			httpErr(w, 403, "Set UKDOCS_PASSWORD on the server before using this over the internet")
 			return
 		}
-		if !(r.Method == "POST" && r.URL.Path == "/api/documents") { // uploads have their own, larger limit
+		if !(r.Method == "POST" && (r.URL.Path == "/api/documents" || r.URL.Path == "/api/scan/pages")) { // uploads have their own, larger limit
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		}
 		if hasAccounts(DB) {

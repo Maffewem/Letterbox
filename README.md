@@ -190,6 +190,7 @@ Tap **Scan**. With a secure (https) address the live camera opens: hold the phon
 
 - **https is required for the live camera** (browsers only allow it on secure addresses). Over plain `http://` on your network the Scan button falls back to your phone's normal camera, one photo per page, and Letterbox still straightens and crops each photo, just without the live outline. Easy ways to get https: Tailscale (`tailscale serve`) or a Caddy reverse proxy.
 - The page is found by its four straight edges, not by brightness, so a shadow across it or a pale desk is normally fine. White paper on a pure white surface, where the edge can't be seen, is still hit and miss: Letterbox says it can't see every edge rather than guessing. You can always tap the button to take the photo anyway.
+- **If the live camera struggles on an iPhone or iPad**, tap **Use the iPhone scanner**. Scan with the Files app (••• > Scan Documents), save, come back and choose the scan. Its pages join the same tray, with the same rotate, reorder and check steps, and nothing is stored until you save. Up to 40 pages at a time.
 - The thresholds for "sharp enough" were tuned on synthetic photos, so they may need adjusting after real-world use (`quality()` in `static/index.html`).
 
 ## Getting rid of the paper

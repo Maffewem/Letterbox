@@ -172,6 +172,7 @@ func newServer(index []byte) http.Handler {
 	iconRoutes(m)
 	s.authRoutes(m)
 	m.HandleFunc("POST /api/documents", s.upload)
+	m.HandleFunc("POST /api/scan/pages", s.scanPages)
 	m.HandleFunc("GET /api/jobs", s.listJobs)
 	m.HandleFunc("GET /api/jobs/{id}", s.getJob)
 	m.HandleFunc("GET /api/documents", s.listDocs)

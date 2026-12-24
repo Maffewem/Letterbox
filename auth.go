@@ -21,7 +21,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -38,6 +37,8 @@ const (
 	pbkdf2Rounds   = 600_000
 	lockoutAfter   = 5
 	lockoutMaximum = 15 * time.Minute
+	limiterSize    = 20_000
+	keepFailed     = 2000 // failed sign-ins remembered
 )
 
 type User struct {
@@ -182,6 +183,7 @@ func matchTOTP(secret, code string, last int64, now time.Time) (int64, bool) {
 type attempts struct {
 	fails int
 	until time.Time
+	last  time.Time
 }
 
 type limiter struct {
@@ -203,18 +205,36 @@ func (l *limiter) wait(key string) time.Duration {
 func (l *limiter) fail(key string, after int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.m) > 5000 {
-		l.m = map[string]*attempts{}
-	}
 	a := l.m[key]
 	if a == nil {
+		l.makeRoom()
 		a = &attempts{}
 		l.m[key] = a
 	}
 	a.fails++
+	a.last = time.Now()
 	if a.fails >= after {
 		d := 30 * time.Second << min(a.fails-after, 10)
 		a.until = time.Now().Add(min(d, lockoutMaximum))
+	}
+}
+
+// makeRoom forgets the quietest names once there are very many. Locked ones are never dropped, so a
+// flood of made-up usernames cannot buy fresh guesses at a real one.
+func (l *limiter) makeRoom() {
+	if len(l.m) < limiterSize {
+		return
+	}
+	now := time.Now()
+	for _, idle := range []time.Duration{time.Hour, time.Minute, 0} {
+		for k, a := range l.m {
+			if now.After(a.until) && now.Sub(a.last) >= idle && (idle > 0 || a.fails < 2) {
+				delete(l.m, k)
+			}
+		}
+		if len(l.m) < limiterSize*9/10 {
+			return
+		}
 	}
 }
 
@@ -232,14 +252,6 @@ func (l *limiter) ok(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.m, key)
-}
-
-func clientIP(r *http.Request) string {
-	h, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return h
 }
 
 func tooMany(w http.ResponseWriter, d time.Duration) {
@@ -333,6 +345,9 @@ func signOutEverywhere(uid int64, keep *http.Request) {
 
 func logSignin(r *http.Request, username, what string) {
 	_, _ = DB.Exec("insert into signins(ts,username,ip,what) values(?,?,?,?)", nowStr(), username, clientIP(r), what)
+	if what == "failed" { // a flood of guesses must not fill the disk, or push real sign-ins out of the history
+		_, _ = DB.Exec("delete from signins where what='failed' and id<=(select id from signins where what='failed' order by id desc limit 1 offset ?)", keepFailed)
+	}
 }
 
 // ---------------------------------------------------------------- the gate
@@ -341,11 +356,13 @@ func securityHeaders(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "SAMEORIGIN")
 	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+	h.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "+
 		"img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; frame-src 'self' blob:; "+
 		"object-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		h.Set("Cache-Control", "private, no-cache")
+		h.Set("Cache-Control", "no-store") // leave no copies in the browser or a proxy; previews are the exception
 	}
 	if secureRequest(r) {
 		h.Set("Strict-Transport-Security", "max-age=31536000")
@@ -361,18 +378,26 @@ func isOpen(r *http.Request) bool {
 
 // serverPassword checks UKDOCS_PASSWORD, slowing down guessers. It answers the request itself on failure.
 func (s *Server) serverPassword(w http.ResponseWriter, r *http.Request, given string) bool {
-	key := "server|" + clientIP(r)
-	if d := s.limit.wait(key); d > 0 {
+	key, anywhere := "server|"+limitKey(r), "server"
+	if d := max(s.limit.wait(key), s.limit.wait(anywhere)); d > 0 {
 		tooMany(w, d)
 		return false
 	}
+	s.limit.fail(key, lockoutAfter) // counted before checking, as for accounts
+	s.limit.fail(anywhere, lockoutAfter*4)
 	if subtle.ConstantTimeCompare([]byte(given), []byte(password())) != 1 {
-		s.limit.fail(key, lockoutAfter)
 		httpErr(w, 401, "Wrong password")
 		return false
 	}
 	s.limit.ok(key)
+	s.limit.ok(anywhere)
 	return true
+}
+
+// unclaimed is a library with no accounts and no password. That is allowed at home, but it must never be
+// served to the internet: the first stranger to find it could read everything and make themselves the owner.
+func unclaimed(r *http.Request) bool {
+	return !hasAccounts(DB) && password() == "" && fromInternet(r)
 }
 
 func (s *Server) auth(next http.Handler) http.Handler {
@@ -380,6 +405,18 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		securityHeaders(w, r)
 		if r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if plainAtCloudflare(r) { // nothing private, and no password, should cross the internet unencrypted
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusPermanentRedirect)
+			} else {
+				httpErr(w, 403, "Open this site with https:// instead")
+			}
+			return
+		}
+		if unclaimed(r) && r.URL.Path != "/" && r.URL.Path != "/api/session" && iconPaths[r.URL.Path] == "" {
+			httpErr(w, 403, "Set UKDOCS_PASSWORD on the server before using this over the internet")
 			return
 		}
 		if !(r.Method == "POST" && r.URL.Path == "/api/documents") { // uploads have their own, larger limit
@@ -468,6 +505,14 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	accounts := hasAccounts(DB)
 	locked := userOf(r) == nil && (accounts || password() != "" && !serverSession(r))
+	if unclaimed(r) {
+		writeJSON(w, 200, map[string]any{"locked": true, "unclaimed": true})
+		return
+	}
+	if locked { // a stranger learns only which boxes to show
+		writeJSON(w, 200, map[string]any{"accounts": accounts, "locked": true, "user": nil})
+		return
+	}
 	writeJSON(w, 200, map[string]any{"accounts": accounts, "locked": locked, "server_password": password() != "", "user": userOf(r),
 		"connection": connectionKind(r), "encrypted_files": encOn()})
 }
@@ -571,7 +616,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 401, "Wrong username or password")
 		return
 	}
-	here, anywhere := "login|"+clientIP(r)+"|"+name, "user|"+name
+	here, anywhere := "login|"+limitKey(r)+"|"+name, "user|"+name
 	if d := max(s.limit.wait(here), s.limit.wait(anywhere)); d > 0 {
 		tooMany(w, d)
 		return
@@ -622,6 +667,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		_, _ = DB.Exec("delete from sessions where token_hash in (?,?)", tokenHash(c.Value), sessionKey(c.Value, 0))
 	}
+	w.Header().Set("Clear-Site-Data", `"cache"`)
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

@@ -560,10 +560,13 @@ func buildTitle(corr, docType string, docDate time.Time, hasDate bool, taxYear, 
 	if docType != "" && docType != "Other" {
 		parts = append(parts, docType)
 	}
-	if taxyTypes[docType] && taxYear != "" {
+	if yearInTitle[docType] && taxYear != "" {
 		parts = append(parts, taxYear)
-	} else if hasDate {
+	}
+	if hasDate && !(docType == "P60" && taxYear != "") { // there is one P60 a year; several of everything else
 		parts = append(parts, fmtDate(docDate))
+	} else if taxYear != "" && taxyTypes[docType] && !yearInTitle[docType] {
+		parts = append(parts, taxYear)
 	}
 	if len(parts) >= 2 {
 		return strings.Join(parts, " – ")

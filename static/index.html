@@ -279,6 +279,7 @@ const isAdmin=()=>!sess.user||sess.user.admin;
 function showGate(){const g=$('#gate');if(!g.classList.contains('hide'))return;
   fetch('/api/session').then(r=>r.json()).then(x=>{sess=x;if(!x.locked)return;hideDrawer();$('#main').innerHTML='';g.classList.remove('hide');drawGate()})}
 function drawGate(){const g=$('#gate');
+  if(sess.unclaimed){g.innerHTML='<div class="card pf" style="max-width:420px"><h1>Not ready yet</h1><p>This library has no password, so it is closed to the internet. On the server, set <code>UKDOCS_PASSWORD</code> and restart Letterbox. Then come back to create your account.</p></div>';return}
   g.innerHTML=`<form class="card pf" method="post" action="/api/login"><h1 class="logo"><svg class="lm" viewBox="0 0 64 64" aria-hidden="true"><use href="#lm"/></svg>Letter<span>box</span></h1><p class="mute" style="margin:0">Sign in to see your documents.</p>
     ${sess.accounts?'<label for="g_u">Username</label><input id="g_u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>':''}
     <label for="g_p">Password</label><input id="g_p" name="password" type="password" autocomplete="current-password" required>
@@ -347,6 +348,7 @@ function todayCard(m,rem,rdy){
   if(t.docs&&isAdmin()&&!m.last_safe_backup)acts.push({k:'Safety',h:'No backup away from the server',p:'Make one before you shred anything.',b:'Back up now',f:"runAct('backup')"});
   else if(bk.remind)acts.push({k:'Safety',h:`${bk.unsafe} document${bk.unsafe==1?' is':'s are'} only on the server`,p:'It has been over two weeks since a backup was saved anywhere else.',b:'Save a copy',f:"runAct('backup')"});
   if(!t.docs)acts.push({k:'Start',h:'Scan your first letter',p:'Hold it flat; the box turns green when the whole page is in view.',b:'Open camera',f:'openScan()'});
+  if(sess.user&&!sess.user.two_step&&sess.connection!=='http')acts.push({k:'Safety',h:'Turn on two-step sign-in',p:'Your password alone opens everything. A code from your phone stops someone who has guessed or stolen it.',b:'Set it up',f:"go('account')"});
   if(!acts.length)return `<div class="today clear"><div class="tl"><div class="k">Today</div><h2>All clear</h2><p>Nothing needs your attention. ${t.shredded||0} paper${t.shredded==1?'':'s'} destroyed so far.</p></div></div>`;
   const a=acts[0];return `<div class="today"><div class="tl"><div class="k">Today · ${esc(a.k)}</div><h2>${a.h}</h2><p>${a.p}</p></div><button class="btn big" style="flex:0 0 auto" onclick="${a.f}">${a.b}</button>
     ${acts.length>1?`<div class="later">${acts.slice(1).map(x=>`<a onclick="${x.f}">${x.h}</a>`).join('')}</div>`:''}</div>`}

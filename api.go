@@ -557,6 +557,7 @@ func (s *Server) patchDoc(w http.ResponseWriter, r *http.Request) {
 			return fail(404, "Document not found")
 		}
 		row := rows[0]
+		wasAuto := str(row["title"]) == autoTitle(t, id)
 		var sets []string
 		var args []any
 		set := func(col string, v any) { sets = append(sets, col+"=?"); args = append(args, v) }
@@ -677,6 +678,11 @@ func (s *Server) patchDoc(w http.ResponseWriter, r *http.Request) {
 			}
 			if err := syncTaxYear(t, id, str(row["doc_type"]), str(row["doc_date"])); err != nil {
 				return err
+			}
+			if wasAuto && (!has("title") || str(data["title"]) == str(row["title"])) { // follow corrected details
+				if _, err := t.Exec("update documents set title=? where id=?", autoTitle(t, id), id); err != nil {
+					return err
+				}
 			}
 		}
 		if has("tags") {
@@ -821,6 +827,7 @@ func (s *Server) getThumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "private, no-cache")
 	serveStored(w, r, p)
 }
 

@@ -268,6 +268,10 @@ backups (which hold everyone's documents), and usually control the server. Choos
 
 Locked out? On the server: `docker exec <container> letterbox reset-password <username>`.
 
+**On the internet.** With accounts or `UKDOCS_PASSWORD` set, nothing but the sign-in page is served without signing in. Until one of
+them is set, Letterbox answers only on your own network. Visitors who arrive through Cloudflare on `http://` are sent to `https://`.
+Turn on two-step sign-in for every account, and consider putting Cloudflare Access or Tailscale in front as a second door.
+
 ## Encryption
 
 Set `UKDOCS_KEY` to a long random value (`openssl rand -base64 32`) and restart. Documents, thumbnails and backups are encrypted

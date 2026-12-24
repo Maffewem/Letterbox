@@ -50,7 +50,11 @@
 .tray .pg{border:1px solid var(--line);border-radius:10px;padding:6px;background:var(--bg)}
 .tray .pg .im{height:150px;display:flex;align-items:center;justify-content:center;background:var(--chip);border-radius:6px;overflow:hidden}.tray .pg img{max-width:100%;max-height:100%}
 .tray .pg .ctl{display:flex;justify-content:space-between;gap:2px;margin-top:6px}.tray .pg .ctl .btn{min-height:34px;min-width:0;padding:4px 0;flex:1}
-.tray .pg .ctl .btn .ic{margin:0}.tray .cap{font-size:12px;margin-top:4px}
+.tray .pg .ctl .btn .ic{margin:0}.tray .cap{font-size:12px;margin-top:4px}.tray .adj{width:100%;min-height:34px;padding:4px;margin-top:4px;font-size:13px}
+#edwrap{text-align:center;padding:14px}#edimg{position:relative;display:inline-block;touch-action:none;user-select:none;-webkit-user-select:none}#edimg img{display:block;max-width:100%;max-height:56vh;-webkit-touch-callout:none}#edimg svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+#edpoly{fill:rgba(34,197,94,.16);stroke:#22c55e;stroke-width:3;vector-effect:non-scaling-stroke}#edpoly.bad{fill:rgba(209,69,59,.2);stroke:#d1453b}
+.edh{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border:0;padding:0;background:none;touch-action:none;cursor:grab}.edh:before{content:'';position:absolute;inset:10px;border-radius:50%;background:#fff;border:4px solid #22c55e;box-shadow:0 1px 5px #0008}
+#edzoom{position:absolute;width:110px;height:110px;border-radius:12px;border:2px solid #fff;box-shadow:0 2px 10px #0008;pointer-events:none}
 .ic{width:1.15em;height:1.15em;vertical-align:-.2em;flex:none}.btn .ic{margin-right:4px}.h2i{display:flex;align-items:center;gap:8px}.chip .ic{width:.8em;height:.8em;vertical-align:-.05em}
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--mute:#667085;--line:#e3e7ee;--brand:#2f5fd0;--brand-ink:#fff;
 --ok:#15803d;--okbg:#e8f6ee;--warn:#b45309;--warnbg:#fff4e0;--bad:#b42318;--badbg:#fdecea;--chip:#eef2f8;--mark:#fff1a8}
@@ -911,10 +915,13 @@ function analyse(img){
   const t=r(best.l[0],false,a[0],b[0]),ri=r(best.l[1],true,b[1],c[1]),bo=r(best.l[2],false,d[0],c[0]),le=r(best.l[3],true,a[1],d[1]);
   const quad=[X(t,le),X(t,ri),X(bo,ri),X(bo,le)].map(p=>[Math.min(1,Math.max(0,(p[0]+.5)/w)),Math.min(1,Math.max(0,(p[1]+.5)/h))]);
   const area=polyArea(quad),m=.012,full=!best.walls&&quad.every(p=>p[0]>m&&p[0]<1-m&&p[1]>m&&p[1]<1-m),fill=best.sum/4,aspect=best.asp;
-  // all four sides agree which side is paper; or it is big, with no print spilling out around it
-  const agree=Math.min(...best.S.map(z=>z.d)),sure=best.mn>.8&&(agree>.1||(area>.5&&best.out<.35)),shape=aspect>1.15&&aspect<1.9&&area>.1;
+  // all four sides agree which side is paper; or it is big, with no print spilling out around it and no side plainly the wrong way round (a line of print)
+  const agree=Math.min(...best.S.map(z=>z.d)),sure=best.mn>.8&&(agree>.1||(area>.5&&best.out<.35&&agree>-.95)),shape=aspect>1.15&&aspect<1.9&&area>.1;
+  // an ID card or passport held sideways can't fill an upright screen: reaching most of the way across is close enough,
+  // but part of a letter can look like that too, so it needs the right proportions and nearly complete edges
+  const wide=(dist(quad[0],quad[1])+dist(quad[3],quad[2]))/2,close=area>=.33||(area>.18&&wide>.7&&aspect>1.34&&aspect<1.72&&best.mn>.9&&agree>.3&&best.out<.1);
   let reason='';
-  if(area<.33)reason='far';else if(!full)reason=area>.8?'near':'cut';else if(!shape)reason='shape';else if(!sure)reason='faint';
+  if(!close)reason=area>.18&&wide>.75?'faint':'far'; /* already across the screen: moving closer won't help */ else if(!full)reason=area>.8?'near':'cut';else if(!shape)reason='shape';else if(!sure)reason='faint';
   return{found:true,ok:!reason,reason,quad,area,fill,aspect,full,shape,show:!best.walls&&best.mn>.7};
 }
 
@@ -975,13 +982,15 @@ const blobOf=(c,q=.88)=>new Promise(r=>c.toBlob(r,'image/jpeg',q));
 /* small copy for page detection: short side 240px, smoothly shrunk (rough shrinking adds speckle that hides faint edges) */
 function smallOf(src,S=240){const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height,k=Math.min(1,S/Math.min(sw,sh)),W=Math.max(1,Math.round(sw*k)),H=Math.max(1,Math.round(sh*k)),c=document.createElement('canvas');c.width=W;c.height=H;
   const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(src,0,0,W,H);return x.getImageData(0,0,W,H)}
+async function flatten(cv,quad){const q=quad.map(p=>[p[0]*cv.width,p[1]*cv.height]),sz=Scan.outSize(q),big=cv.getContext('2d').getImageData(0,0,cv.width,cv.height),f=Scan.warp(big,q,sz.w,sz.h),o=document.createElement('canvas');
+  o.width=sz.w;o.height=sz.h;o.getContext('2d').putImageData(new ImageData(f.data,sz.w,sz.h),0,0);return blobOf(o)}
 /* turn a full-size photo (canvas) into a finished page: flatten to A4 when the whole page is found, else just shrink */
 async function makePage(cv,seen){   // seen: outline the live view had just confirmed, used if this one frame is unlucky
   let r=Scan.analyse(smallOf(cv));if(!r.ok&&seen)r={ok:true,quad:seen};
-  if(r.ok){const q=r.quad.map(p=>[p[0]*cv.width,p[1]*cv.height]),sz=Scan.outSize(q),big=cv.getContext('2d').getImageData(0,0,cv.width,cv.height),f=Scan.warp(big,q,sz.w,sz.h),o=document.createElement('canvas');
-    o.width=sz.w;o.height=sz.h;o.getContext('2d').putImageData(new ImageData(f.data,sz.w,sz.h),0,0);return{blob:await blobOf(o),flat:true}}
+  const src=await blobOf(cv,.92),quad=r.quad||null;   // the whole photo is kept until saving, so the corners can still be moved
+  if(r.ok)return{blob:await flatten(cv,quad),flat:true,src,quad};
   const k=Math.min(1,2200/Math.max(cv.width,cv.height)),o=document.createElement('canvas');o.width=Math.round(cv.width*k);o.height=Math.round(cv.height*k);
-  o.getContext('2d').drawImage(cv,0,0,o.width,o.height);return{blob:await blobOf(o,.85),flat:false,why:r.reason}}
+  o.getContext('2d').drawImage(cv,0,0,o.width,o.height);return{blob:await blobOf(o,.85),flat:false,why:r.reason,src,quad}}
 async function addPhoto(file){
   const bm=await createImageBitmap(file,{imageOrientation:'from-image'}),cv=document.createElement('canvas');cv.width=bm.width;cv.height=bm.height;cv.getContext('2d',{willReadFrequently:true}).drawImage(bm,0,0);
   return pushPage(await makePage(cv))}
@@ -1043,7 +1052,7 @@ function drawScan(msg){
   $('#scanbox').innerHTML=`<h2>${n?`Your pages (${n})`:'Scan a document'}</h2>${msg?`<div class="banner small">${esc(msg)}</div>`:''}
   ${n?`<div class="tray">${scanPages.map((p,i)=>`<div class="pg"><div class="im"><img src="${p.url}" alt="Page ${i+1}"></div>
     <div class="cap mute">Page ${i+1}${p.flat?' · straightened':' · not straightened'}</div>
-    <div class="ctl">${b(i,'left',`movePage(${i},-1)`,'Move earlier',i===0)}${b(i,'rotl',`rotatePage(${i},-1)`,'Rotate left')}${b(i,'rotr',`rotatePage(${i},1)`,'Rotate right')}${b(i,'right',`movePage(${i},1)`,'Move later',i===n-1)}${b(i,'x',`dropPage(${i})`,'Remove page')}</div></div>`).join('')}</div>`
+    <div class="ctl">${b(i,'left',`movePage(${i},-1)`,'Move earlier',i===0)}${b(i,'rotl',`rotatePage(${i},-1)`,'Rotate left')}${b(i,'rotr',`rotatePage(${i},1)`,'Rotate right')}${b(i,'right',`movePage(${i},1)`,'Move later',i===n-1)}${b(i,'x',`dropPage(${i})`,'Remove page')}</div><button class="btn adj" onclick="editEdges(${i})">Adjust edges</button></div>`).join('')}</div>`
     :'<p class="mute">Take a photo of each page, flat on a darker surface.</p>'}
   <div class="bar"><button class="btn" onclick="addMore()"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg> ${n?'Add pages':'Take photo'}</button>
   ${IOS?'<button class="btn" onclick="phoneScan()">iPhone scanner</button>':''}
@@ -1073,7 +1082,38 @@ function movePage(i,d){const j=i+d;if(j<0||j>=scanPages.length)return;[scanPages
 function dropPage(i){URL.revokeObjectURL(scanPages[i].url);scanPages.splice(i,1);scanPages.length?drawScan():closeScan()}
 async function rotatePage(i,dir){const p=scanPages[i],bm=await createImageBitmap(p.blob),c=document.createElement('canvas');c.width=bm.height;c.height=bm.width;
   const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(dir*Math.PI/2);x.drawImage(bm,-bm.width/2,-bm.height/2);
-  const blob=await blobOf(c);URL.revokeObjectURL(p.url);scanPages[i]={...p,blob,url:URL.createObjectURL(blob)};drawScan()}
+  const blob=await blobOf(c);URL.revokeObjectURL(p.url);scanPages[i]={...p,blob,url:URL.createObjectURL(blob),rot:((p.rot||0)+dir+4)%4};drawScan()}
+/* backup for when the edges come out wrong or can't be seen: drag the four corners on the original photo */
+let ed=null;
+async function editEdges(i){const p=scanPages[i],src=p.src||p.blob;
+  const bm=await createImageBitmap(src),cv=document.createElement('canvas');cv.width=bm.width;cv.height=bm.height;cv.getContext('2d',{willReadFrequently:true}).drawImage(bm,0,0);
+  if(scanPages[i]!==p)return;   // closed or changed meanwhile
+  const start=p.quad||(p.src?[[.06,.06],[.94,.06],[.94,.94],[.06,.94]]:[[0,0],[1,0],[1,1],[0,1]]);
+  ed={p,cv,q:start.map(c=>[...c]),url:URL.createObjectURL(src)};
+  $('#scanbox').innerHTML=`<h2>Adjust the edges</h2><p class="mute small" style="margin-top:-6px">Drag each corner to the corner of the page or card.</p>
+  <div id="edwrap"><div id="edimg"><img src="${ed.url}" alt="The photo as taken" draggable="false"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon id="edpoly"/></svg>
+  ${['Top left','Top right','Bottom right','Bottom left'].map((n,k)=>`<button class="edh" data-k="${k}" aria-label="${n} corner. Use the arrow keys to move it"></button>`).join('')}<canvas id="edzoom" width="220" height="220" class="hide"></canvas></div></div>
+  <div class="bar"><button class="btn pri" id="edok" onclick="applyEdges()">Use these edges</button><button class="btn" onclick="endEdges()">Back</button></div>`;
+  $('#scanbox').querySelectorAll('.edh').forEach(h=>{const k=+h.dataset.k;let off=null;
+    const set=(x,y)=>{ed.q[k]=[Math.min(1,Math.max(0,x)),Math.min(1,Math.max(0,y))];drawEdges(k)},at=e=>{const r=$('#edimg').getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
+    h.onpointerdown=e=>{e.preventDefault();h.focus();h.setPointerCapture(e.pointerId);const a=at(e);off=[ed.q[k][0]-a[0],ed.q[k][1]-a[1]];drawEdges(k)};
+    h.onpointermove=e=>{if(!off)return;const a=at(e);set(a[0]+off[0],a[1]+off[1])};
+    h.onpointerup=h.onpointercancel=()=>{off=null;$('#edzoom').classList.add('hide')};
+    h.onkeydown=e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!d)return;e.preventDefault();const s=e.shiftKey?.02:.003;set(ed.q[k][0]+d[0]*s,ed.q[k][1]+d[1]*s);$('#edzoom').classList.add('hide')}});
+  drawEdges(-1)}
+function edgesOk(q){let a=0;for(let i=0;i<4;i++){const p=q[i],r=q[(i+1)%4],s=q[(i+2)%4];if((r[0]-p[0])*(s[1]-r[1])-(r[1]-p[1])*(s[0]-r[0])<=0)return false;a+=p[0]*r[1]-r[0]*p[1]}return a/2>.02}   // corners in order, not crossed over
+function drawEdges(k){const good=edgesOk(ed.q);$('#edpoly').setAttribute('points',ed.q.map(c=>c[0]*100+','+c[1]*100).join(' '));$('#edpoly').classList.toggle('bad',!good);$('#edok').disabled=!good;
+  $('#scanbox').querySelectorAll('.edh').forEach((h,j)=>{h.style.left=ed.q[j][0]*100+'%';h.style.top=ed.q[j][1]*100+'%'});
+  if(k<0)return;   // close-up of the corner under the finger, in the opposite half of the photo
+  const z=$('#edzoom'),x=z.getContext('2d'),[u,v]=ed.q[k],w=ed.cv.width*.16;z.classList.remove('hide');z.style.left=u<.5?'auto':'6px';z.style.right=u<.5?'6px':'auto';z.style.top=v<.5?'auto':'6px';z.style.bottom=v<.5?'6px':'auto';
+  x.fillStyle='#000';x.fillRect(0,0,220,220);x.drawImage(ed.cv,u*ed.cv.width-w/2,v*ed.cv.height-w/2,w,w,0,0,220,220);
+  x.strokeStyle='#22c55e';x.lineWidth=3;x.beginPath();for(const n of[(k+3)%4,(k+1)%4]){x.moveTo(110,110);x.lineTo(110+(ed.q[n][0]-u)*ed.cv.width*220/w,110+(ed.q[n][1]-v)*ed.cv.height*220/w)}x.stroke()}
+function endEdges(){if(ed)URL.revokeObjectURL(ed.url);ed=null;scanPages.length?drawScan():closeScan()}
+async function applyEdges(){const{p,cv,q}=ed,i=scanPages.indexOf(p);if(i<0||!edgesOk(q))return;$('#edok').disabled=true;$('#edok').textContent='Straightening…';await new Promise(r=>setTimeout(r,30));
+  let blob=await flatten(cv,q);const rot=p.rot||0;
+  if(rot&&p.src){const bm=await createImageBitmap(blob),c=document.createElement('canvas'),t=rot%2;c.width=t?bm.height:bm.width;c.height=t?bm.width:bm.height;const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(rot*Math.PI/2);x.drawImage(bm,-bm.width/2,-bm.height/2);blob=await blobOf(c)}
+  if(scanPages[i]!==p)return;URL.revokeObjectURL(p.url);
+  scanPages[i]={...p,blob,flat:true,url:URL.createObjectURL(blob),...(p.src?{quad:q}:{})};endEdges()}
 function closeScan(){scanRun++;stopCam();scanPages.forEach(p=>URL.revokeObjectURL(p.url));scanPages=[];$('#scan').style.display='none'}
 $('#snap').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;toast('Straightening…');try{await addPhoto(f)}catch(x){toast('Could not read that photo')}drawScan();$('#scan').style.display='flex'};
 /* approval step: look at every page full size before anything is saved */
@@ -1084,7 +1124,7 @@ function drawReview(){
   const bad=scanPages.map((q,k)=>q.flat?null:k+1).filter(Boolean);
   $('#scanbox').innerHTML=`<h2>Check before saving</h2>
   <p class="mute small" style="margin-top:-6px">Look at each page. This is the PDF Letterbox will keep, so every page should be complete and readable.</p>
-  ${!p.flat?'<div class="banner small">This page wasn\'t straightened because the whole page wasn\'t in view. Check it is complete, or go back and retake it.</div>':''}
+  ${!p.flat?'<div class="banner small">This page wasn\'t straightened because the whole page wasn\'t in view. Check it is complete, or go back and tap Adjust edges.</div>':''}
   <div style="background:var(--chip);border-radius:10px;padding:6px;text-align:center"><img src="${p.url}" alt="Page ${i+1}" style="max-width:100%;max-height:52vh;border-radius:4px"></div>
   <div class="bar" style="justify-content:space-between;align-items:center"><button class="btn" ${i?'':'disabled'} onclick="reviewScan(${i-1})"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg> Previous</button>
     <b>Page ${i+1} of ${n}</b><button class="btn" ${i<n-1?'':'disabled'} onclick="reviewScan(${i+1})">Next <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button></div>

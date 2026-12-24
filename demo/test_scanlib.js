@@ -27,6 +27,10 @@ ok(a.found&&a.ok,'tilted page found and fully in frame ('+a.reason+', area '+a.a
 const err=Math.max(...a.quad.map((p,i)=>Math.hypot(p[0]*200-tilted[i][0],p[1]*240-tilted[i][1])));
 ok(err<5,'corner error '+err.toFixed(1)+'px of 200px frame');
 ok(Scan.analyse(photo(200,240,[[-30,20],[170,24],[166,230],[-24,214]])).reason==='cut','page running off the frame edge -> "cut"');
+{const card=(cx,cy,w,t)=>{const h=w/1.585,c=Math.cos(t),s=Math.sin(t);return[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>[cx+i*w/2*c-j*h/2*s,cy+i*w/2*s+j*h/2*c])};
+  const q=card(120,210,205,.04),r=Scan.analyse(photo(240,427,q));
+  ok(r.ok&&Math.max(...r.quad.map((p,i)=>Math.hypot(p[0]*240-q[i][0],p[1]*427-q[i][1])))<5,'driving licence held sideways in an upright frame is captured');
+  ok(Scan.analyse(photo(240,427,card(120,210,140,.04))).reason==='far','driving licence too far away -> "far"')}
 ok(Scan.analyse(photo(200,240,[[70,80],[130,82],[128,150],[72,148]])).reason==='far','small page -> "far"');
 ok(Scan.analyse(photo(200,240,[[2,2],[198,3],[197,238],[3,237]])).reason==='near','page filling the frame -> "near"');
 {const d=new Uint8ClampedArray(200*240*4);for(let i=0;i<d.length;i+=4){d[i]=d[i+1]=d[i+2]=40+(i/4)%7;d[i+3]=255}

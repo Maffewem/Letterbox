@@ -44,7 +44,7 @@
 #camthumb{width:64px;height:64px;border-radius:10px;border:2px solid #fff6;background:#222 center/cover;position:relative;overflow:hidden}
 #camthumb b{position:absolute;right:3px;bottom:3px;background:#000a;border-radius:99px;padding:0 7px;font-size:13px}
 #camflash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}#camflash.on{animation:fl .25s}@keyframes fl{from{opacity:.8}to{opacity:0}}
-#cam .btn{background:#fff2;color:#fff;border-color:#fff4}#cam .btn.pri{background:var(--brand);border-color:var(--brand)}#cam label{display:flex;gap:6px;align-items:center;font-size:14px}
+#cam .btn{background:#fff2;color:#fff;border-color:#fff4}#cam .btn.pri{background:var(--brand);border-color:var(--brand)}#cam label{display:flex;gap:8px;align-items:center;font-size:14px;color:#fff;margin:0;white-space:nowrap}#cam input{width:20px;height:20px;margin:0}
 .tray{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:8px 0}
 .tray .pg{border:1px solid var(--line);border-radius:10px;padding:6px;background:var(--bg)}
 .tray .pg .im{height:150px;display:flex;align-items:center;justify-content:center;background:var(--chip);border-radius:6px;overflow:hidden}.tray .pg img{max-width:100%;max-height:100%}
@@ -809,54 +809,122 @@ addEventListener('drop',async e=>{e.preventDefault();if(!hasFiles(e))return;dc=0
 const Scan=(()=>{
 const A4=Math.SQRT2;
 function gray(img){const{data,width:w,height:h}=img,g=new Uint8Array(w*h);for(let i=0,j=0;j<g.length;i+=4,j++)g[j]=(data[i]*77+data[i+1]*150+data[i+2]*29)>>8;return g}
-function blur3(g,w,h){const o=new Uint8Array(g.length);
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0,n=0;for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;s+=g[yy*w+xx];n++}}o[y*w+x]=s/n}return o}
-function otsu(g){const hist=new Uint32Array(256);for(let i=0;i<g.length;i++)hist[g[i]]++;
-  let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let wB=0,sB=0,best=-1,thr=128;
-  for(let i=0;i<256;i++){wB+=hist[i];if(!wB)continue;const wF=g.length-wB;if(!wF)break;sB+=i*hist[i];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>best){best=v;thr=i}}return thr}
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 function polyArea(q){let a=0;for(let i=0;i<4;i++){const p=q[i],n=q[(i+1)%4];a+=p[0]*n[1]-n[0]*p[1]}return Math.abs(a)/2}
 
-/* Find the page: largest bright blob, its four extreme corners. img = small RGBA (~200px wide).
-   Returns {found, ok, reason, quad (4 pts, 0..1, TL TR BR BL), area, fill, aspect, full}. */
+/* Find the page by its four straight edges, so shadows across it and pale desks don't matter.
+   1. edge strength in whichever colour channel shows it best, measured against the picture's own noise
+   2. straight lines (Hough), near-level and near-upright   3. best four-sided combination, scored on how much of each side is really there
+   img = small RGBA (~240px wide). Returns {found, ok, reason, quad (4 pts, 0..1, TL TR BR BL), area, fill (how much of the outline is really there), aspect, full, show (good enough to draw)}. */
+function edges(img){
+  const{data,width:w,height:h}=img,n=w*h,gx=new Float32Array(n),gy=new Float32Array(n),mag=new Float32Array(n),ch=new Float32Array(n),tmp=new Float32Array(n),sm=[];
+  for(let k=0;k<3;k++){                                       // smooth 1-2-1 each way, then central differences
+    for(let i=0;i<n;i++)ch[i]=data[i*4+k];
+    for(let y=0;y<h;y++)for(let x=0,i=y*w;x<w;x++,i++)tmp[i]=(ch[x?i-1:i]+2*ch[i]+ch[x<w-1?i+1:i])/4;
+    const s=sm[k]=new Float32Array(n);for(let y=0;y<h;y++)for(let x=0,i=y*w;x<w;x++,i++)s[i]=(tmp[y?i-w:i]+2*tmp[i]+tmp[y<h-1?i+w:i])/4;
+    for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++){
+      const a=(s[i+1]-s[i-1])*2+s[i+1-w]-s[i-1-w]+s[i+1+w]-s[i-1+w],b=(s[i+w]-s[i-w])*2+s[i+w-1]-s[i-w-1]+s[i+w+1]-s[i-w+1],m=Math.sqrt(a*a+b*b)/4;
+      if(m>mag[i]){mag[i]=m;gx[i]=a/4;gy[i]=b/4}}}
+  const hist=new Uint32Array(1024);for(let i=0;i<n;i++)hist[Math.min(1023,mag[i]*8|0)]++;
+  let c=0,q=0;while(c<n*.4&&q<1023)c+=hist[q++];
+  return{gx,gy,mag,sm,w,h,T:Math.min(9,Math.max(2,q/8*2.2))};
+}
+function pageLines(E,steep){                                   // steep: near-upright lines x=a+b*y, else near-level y=a+b*x
+  const{gx,gy,mag,w,h,T}=E,L=steep?h:w,D=steep?w:h,NB=41,BM=.5,off=Math.ceil(L*BM/2)+2,R=D+2*off,acc=new Float32Array(NB*R),mid=L/2;
+  for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++){
+    if(mag[i]<T)continue;const p=steep?gx[i]:gy[i],s=steep?gy[i]:gx[i];if(Math.abs(s)>Math.abs(p)*.75)continue;
+    const b0=-s/p,t=steep?y:x,d=steep?x:y,wt=Math.min(1,mag[i]/(2*T)),k0=(b0+BM)/(2*BM)*(NB-1);
+    for(let k=Math.max(0,Math.ceil(k0-5));k<=k0+5&&k<NB;k++){const a=d-(k/(NB-1)*2*BM-BM)*(t-mid)+off;const r=a|0;if(r>=0&&r<R-1){const f=a-r;acc[k*R+r]+=wt*(1-f);acc[k*R+r+1]+=wt*f}}}
+  const pk=[];for(let k=0;k<NB;k++)for(let r=1;r<R-1;r++){const v=acc[k*R+r];if(v>L*.1&&v>=acc[k*R+r-1]&&v>acc[k*R+r+1])pk.push([v,k,r])}
+  pk.sort((a,b)=>b[0]-a[0]);const out=[];
+  for(const[v,k,r]of pk){if(out.length>=30)break;const b=k/(NB-1)*2*BM-BM,a=r-off;
+    if(out.some(o=>Math.abs(o.a0-a)<4&&Math.abs(o.b0-b)<.09))continue;
+    const l=fitLine(E,steep,a,b,0,L);if(Math.abs(l.b)<.03&&(l.a<2.5||l.a>D-3.5))continue;   // the picture's own border, not a page
+    out.push(l)}
+  return out.filter((l,i)=>!out.some((o,j)=>j<i&&Math.abs(o.a-l.a)<1.5&&Math.abs(o.b-l.b)<.02)).map(l=>measure(E,steep,l));
+}
+/* nudge a line onto the edge it follows, between t0 and t1 */
+function fitLine(E,steep,a,b,t0,t1){
+  const{gx,gy,mag,w,h,T}=E,D=steep?w:h,mid=(steep?h:w)/2,a0=a,b0=b;
+  for(const rad of[3,2]){let S=0,St=0,Sd=0,Stt=0,Std=0;
+    for(let t=Math.max(1,Math.ceil(t0));t<t1&&t<mid*2-1;t++){const c=a+b*(t-mid);
+      for(let d=Math.max(1,Math.ceil(c-rad));d<=c+rad&&d<D-1;d++){const i=steep?t*w+d:d*w+t,m=mag[i];if(m<T*.7)continue;
+        const p=steep?gx[i]:gy[i],s=steep?gy[i]:gx[i];if(Math.abs(s+b*p)>Math.abs(p-b*s)*.45)continue;
+        const wt=Math.min(m,3*T),u=t-mid;S+=wt;St+=wt*u;Sd+=wt*d;Stt+=wt*u*u;Std+=wt*u*d}}
+    const den=S*Stt-St*St;if(S<T*8||den<1e-3*S*S)break;const nb=(S*Std-St*Sd)/den,na=(Sd-nb*St)/S;if(Math.abs(nb-b0)>.12||Math.abs(na+nb*((t0+t1)/2-mid)-a0-b0*((t0+t1)/2-mid))>5)break;a=na;b=nb}
+  return{a,b,a0,b0};
+}
+/* running totals along a line: is an edge there, and how different are the two sides */
+function measure(E,steep,l){
+  const{gx,gy,mag,sm,w,h,T}=E,L=steep?h:w,D=steep?w:h,mid=L/2,sup=new Float32Array(L+1),dif=new Float32Array(L+1);
+  for(let t=0;t<L;t++){const c=l.a+l.b*(t-mid);let e=0,v=0;
+    if(t>0&&t<L-1&&c>=1&&c<D-2){const r=Math.round(c);
+      for(let d=Math.max(1,r-1);d<=r+1&&d<D-1;d++){const i=steep?t*w+d:d*w+t,m=mag[i];if(m<T*.5)continue;const p=steep?gx[i]:gy[i],s=steep?gy[i]:gx[i];
+        if(Math.abs(p-l.b*s)<m*.86*Math.sqrt(1+l.b*l.b))continue;e=Math.max(e,Math.min(1,m/T))}
+      const lo=Math.max(0,r-5),hi=Math.min(D-1,r+5),i=steep?t*w+lo:lo*w+t,j=steep?t*w+hi:hi*w+t;
+      v=(sm[0][j]+sm[1][j]+sm[2][j]-sm[0][i]-sm[1][i]-sm[2][i])/3}
+    sup[t+1]=sup[t]+e;dif[t+1]=dif[t]+Math.max(-40,Math.min(40,v))}
+  return{...l,sup,dif,L};
+}
+/* 0..1: how much print sits just outside this shape on what looks like the same paper */
+function surround(E,q){
+  const{mag,sm,w,h,T}=E,cx=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4,cy=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4,hot=Math.max(12,T*3);
+  const at=(s,t,k)=>{const l=(1-t),x=(q[0][0]*(1-s)+q[1][0]*s)*l+(q[3][0]*(1-s)+q[2][0]*s)*t,y=(q[0][1]*(1-s)+q[1][1]*s)*l+(q[3][1]*(1-s)+q[2][1]*s)*t;return[cx+(x-cx)*k|0,cy+(y-cy)*k|0]};
+  let worst=0;for(let e=0;e<4;e++){let ink=0,n=0;const a=[],b=[];
+    for(let s=.03;s<1;s+=.03){const p=k=>e===0?at(s,0,k):e===1?at(1,s,k):e===2?at(s,1,k):at(0,s,k);
+      for(let k=1.06;k<1.4;k+=.03){const[x,y]=p(k);if(x<1||y<1||x>=w-1||y>=h-1)continue;const i=y*w+x;n++;if(mag[i]>hot)ink++;a.push(sm[1][i])}
+      for(let k=.82;k<.96;k+=.03){const[x,y]=p(k);if(x<1||y<1||x>=w-1||y>=h-1)continue;b.push(sm[1][y*w+x])}}
+    if(n<40||!b.length)continue;a.sort((p,q)=>p-q);b.sort((p,q)=>p-q);
+    const same=Math.max(0,1-Math.abs(a[a.length*.8|0]-b[b.length*.8|0])/16);worst+=same*Math.min(1,ink/n/.06)}
+  return Math.min(1,worst/1.6);
+}
+const seg=(c,t0,t1)=>{t0=Math.max(0,Math.min(c.length-1,Math.round(t0)));t1=Math.max(0,Math.min(c.length-1,Math.round(t1)));return t1>t0?(c[t1]-c[t0])/(t1-t0):0};
 function analyse(img){
-  const{width:w,height:h}=img,g=blur3(gray(img),w,h),thr=otsu(g);
-  const seen=new Uint8Array(w*h),stack=new Int32Array(w*h);let best=null;
-  for(let s=0;s<w*h;s++){
-    if(seen[s]||g[s]<=thr)continue;
-    let sp=0,n=0;stack[sp++]=s;seen[s]=1;
-    const c={n:0,tl:[0,0,1e9],br:[0,0,-1e9],tr:[0,0,-1e9],bl:[0,0,1e9],edge:false};
-    while(sp){const p=stack[--sp],x=p%w,y=(p-x)/w;n++;
-      const a=x+y,d=x-y;
-      if(a<c.tl[2])c.tl=[x,y,a];if(a>c.br[2])c.br=[x,y,a];if(d>c.tr[2])c.tr=[x,y,d];if(d<c.bl[2])c.bl=[x,y,d];
-      if(x===0||y===0||x===w-1||y===h-1)c.edge=true;
-      if(x>0&&!seen[p-1]&&g[p-1]>thr){seen[p-1]=1;stack[sp++]=p-1}
-      if(x<w-1&&!seen[p+1]&&g[p+1]>thr){seen[p+1]=1;stack[sp++]=p+1}
-      if(y>0&&!seen[p-w]&&g[p-w]>thr){seen[p-w]=1;stack[sp++]=p-w}
-      if(y<h-1&&!seen[p+w]&&g[p+w]>thr){seen[p+w]=1;stack[sp++]=p+w}}
-    c.n=n;if(!best||n>best.n)best=c}
-  const none=r=>({found:false,ok:false,reason:r,quad:null,area:0,fill:0,aspect:0,full:false});
-  if(!best||best.n<w*h*0.03)return none('nopage');
-  const quad=[best.tl,best.tr,best.br,best.bl].map(p=>[(p[0]+.5)/w,(p[1]+.5)/h]);
-  const area=polyArea(quad),fill=best.n/(area*w*h||1);
-  const top=dist(quad[0],quad[1]),bot=dist(quad[3],quad[2]),lef=dist(quad[0],quad[3]),rig=dist(quad[1],quad[2]);
-  const sw=(top+bot)/2*w,sh=(lef+rig)/2*h,aspect=Math.max(sw,sh)/Math.max(1,Math.min(sw,sh));
-  const m=0.015,full=!best.edge&&quad.every(p=>p[0]>m&&p[0]<1-m&&p[1]>m&&p[1]<1-m);
-  const shape=fill>0.72&&aspect>1.15&&aspect<1.9&&area>0.1;
+  const E=edges(img),{w,h,T}=E,none=r=>({found:false,ok:false,reason:r,quad:null,area:0,fill:0,aspect:0,full:false});
+  const frame=(a)=>({a,b:0,wall:true}),H=pageLines(E,false),V=pageLines(E,true);
+  H.push(frame(0),frame(h-1));V.push(frame(0),frame(w-1));
+  const X=(l,m)=>{const y=(l.a+l.b*(m.a-m.b*h/2-w/2))/(1-l.b*m.b);return[m.a+m.b*(y-h/2),y]};
+  H.sort((p,q)=>p.a-q.a);V.sort((p,q)=>p.a-q.a);
+  const P=H.map(l=>V.map(m=>X(l,m)));let best=null,top=[],floor=-9;
+  const side=(l,t0,t1,sgn)=>{if(l.wall)return{s:.3,d:0,c:0,x:0,wall:1};const len=t1-t0,s=seg(l.sup,t0+len*.03,t1-len*.03),d=sgn*seg(l.dif,t0+len*.05,t1-len*.05),g=len*.12;
+    const o0=t0-g>2?seg(l.sup,t0-g,t0-3):0,o1=t1+g<l.L-2?seg(l.sup,t1+3,t1+g):0;return{s,d:Math.max(-1,Math.min(1,d/(T*2))),c:Math.min(1,Math.abs(d)/36),x:(o0+o1)/2,wall:0}};
+  const edge=p=>p[0]>=-2&&p[1]>=-2&&p[0]<=w+1&&p[1]<=h+1;
+  for(let i=0;i<H.length;i++)for(let j=i+1;j<H.length;j++){if(H[j].a-H[i].a<h*.15)continue;
+    for(let k=0;k<V.length;k++)for(let m=k+1;m<V.length;m++){if(V[m].a-V[k].a<w*.15)continue;
+      const tl=P[i][k],tr=P[i][m],br=P[j][m],bl=P[j][k];if(!edge(tl)||!edge(tr)||!edge(br)||!edge(bl))continue;
+      const tp=dist(tl,tr),bot=dist(bl,br),lef=dist(tl,bl),rig=dist(tr,br);if(Math.min(tp,bot)<.7*Math.max(tp,bot)||Math.min(lef,rig)<.7*Math.max(lef,rig))continue;
+      const S=[side(H[i],tl[0],tr[0],1),side(H[j],bl[0],br[0],-1),side(V[k],tl[1],bl[1],1),side(V[m],tr[1],br[1],-1)];
+      const walls=S[0].wall+S[1].wall+S[2].wall+S[3].wall;if(walls>3)continue;
+      let mn=1,sum=0,d=0,x=0,con=0;for(const z of S){con+=z.c;if(!z.wall)mn=Math.min(mn,z.s);sum+=z.s;d+=z.d;x+=z.x}
+      if(mn<.3)continue;
+      const area=polyArea([tl,tr,br,bl])/(w*h),sw=(tp+bot)/2,sh=(lef+rig)/2,asp=Math.max(sw,sh)/Math.min(sw,sh);
+      const score=sum/4+.5*mn+.24*d/4+.5*con/4+.45*Math.sqrt(area)-.3*x/4-(walls?.12:0)-.5*Math.max(0,Math.abs(asp-1.45)-.2);
+      if(score>floor){top.push({score,mn,sum,d,x,area,asp,walls,q:[tl,tr,br,bl],l:[H[i],V[m],H[j],V[k]],S});if(top.length>60){top.sort((p,q)=>q.score-p.score);top.length=20;floor=top[19].score}}}}
+  // a printed box or table has the same paper and more print around it; the page itself doesn't
+  top.sort((p,q)=>q.score-p.score);for(const c of top.slice(0,20)){c.out=surround(E,c.q);c.score-=.9*c.out;if(!best||c.score>best.score)best=c}
+  if(!best||best.sum/4<.35)return none('nopage');
+  // settle each side on the stretch between its own corners, then take the corners again
+  const r=(l,steep,t0,t1)=>l.wall?l:{...l,...fitLine(E,steep,l.a,l.b,t0+(t1-t0)*.04,t1-(t1-t0)*.04)},[a,b,c,d]=best.q;
+  const t=r(best.l[0],false,a[0],b[0]),ri=r(best.l[1],true,b[1],c[1]),bo=r(best.l[2],false,d[0],c[0]),le=r(best.l[3],true,a[1],d[1]);
+  const quad=[X(t,le),X(t,ri),X(bo,ri),X(bo,le)].map(p=>[Math.min(1,Math.max(0,(p[0]+.5)/w)),Math.min(1,Math.max(0,(p[1]+.5)/h))]);
+  const area=polyArea(quad),m=.012,full=!best.walls&&quad.every(p=>p[0]>m&&p[0]<1-m&&p[1]>m&&p[1]<1-m),fill=best.sum/4,aspect=best.asp;
+  // all four sides agree which side is paper; or it is big, with no print spilling out around it
+  const agree=Math.min(...best.S.map(z=>z.d)),sure=best.mn>.8&&(agree>.1||(area>.5&&best.out<.35)),shape=aspect>1.15&&aspect<1.9&&area>.1;
   let reason='';
-  if(area<0.2)reason='far';else if(!full)reason=area>0.8?'near':'cut';else if(!shape)reason='shape';
-  return{found:true,ok:!reason,reason,quad,area,fill,aspect,full,shape};
+  if(area<.33)reason='far';else if(!full)reason=area>.8?'near':'cut';else if(!shape)reason='shape';else if(!sure)reason='faint';
+  return{found:true,ok:!reason,reason,quad,area,fill,aspect,full,shape,show:!best.walls&&best.mn>.7};
 }
 
-/* Readability of the page region. img = RGBA crop of the page, resampled so the page is ~600px wide. */
+/* Readability of the page region. img = RGBA crop of the page, resampled so the page is ~600px wide.
+   Judged on the ink itself, so a short letter that is mostly white space scores the same as a full page of text:
+   contrast = paper brightness minus ink brightness; sharp = how abruptly the crispest 1% of edges change, relative to that contrast. */
 function quality(img){
-  const{width:w,height:h}=img,g=gray(img);let sum=0,sq=0,n=0;
-  for(let i=0;i<g.length;i++){sum+=g[i];sq+=g[i]*g[i];n++}
-  const mean=sum/n,sd=Math.sqrt(Math.max(0,sq/n-mean*mean));
-  let lap=0,lc=0;
-  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,l=4*g[i]-g[i-1]-g[i+1]-g[i-w]-g[i+w];lap+=l*l;lc++}
-  const sharp=lap/Math.max(1,lc);
-  return{mean,sd,sharp,dark:mean<95,flat:sd<28,blurry:sharp<120};
+  const{width:w,height:h}=img,g=gray(img),hist=new Uint32Array(256),lap=new Uint32Array(1021);let sum=0;
+  for(let i=0;i<g.length;i++){sum+=g[i];hist[g[i]]++}
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;lap[Math.abs(4*g[i]-g[i-1]-g[i+1]-g[i-w]-g[i+w])]++}
+  const pct=(H,n,p)=>{let s=0,i=0;for(;i<H.length-1;i++){s+=H[i];if(s>=n*p)break}return i};
+  const mean=sum/g.length,contrast=pct(hist,g.length,.8)-pct(hist,g.length,.01),sharp=pct(lap,(w-2)*(h-2),.99)/Math.max(1,contrast);
+  return{mean,contrast,sharp,dark:mean<95,flat:contrast<45,blurry:sharp<.2};
 }
 
 /* 3x3 homography mapping the unit rectangle corners (0,0)(W,0)(W,H)(0,H) onto the quad */
@@ -891,7 +959,7 @@ function warp(src,quadPx,W,H){
     out[o+3]=255}
   return{data:out,width:W,height:H};
 }
-const HINTS={nopage:'Point the camera at the page',far:'Move closer',near:'Move back — the whole page must fit',cut:'Keep the whole page in view',shape:'Lay the page flat on a darker surface',
+const HINTS={nopage:'Point the camera at the page',far:'Move closer',near:'Move back — the whole page must fit',cut:'Keep the whole page in view',shape:'Lay the page flat and point straight at it',faint:'Can’t see every edge — try a different background',
   dark:'Needs more light',flat:'Needs more contrast or light',blurry:'Hold steady — tap the page to focus'};
 return{analyse,quality,homography,outSize,warp,gray,HINTS,A4};
 })();
@@ -901,11 +969,12 @@ return{analyse,quality,homography,outSize,warp,gray,HINTS,A4};
 /* ---------- scanning: live camera, page detection, tray ---------- */
 let scanPages=[],cam=null;
 const blobOf=(c,q=.88)=>new Promise(r=>c.toBlob(r,'image/jpeg',q));
-function smallOf(src,W){const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height,H=Math.max(1,Math.round(W*sh/sw)),c=document.createElement('canvas');c.width=W;c.height=H;
-  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,W,H);return x.getImageData(0,0,W,H)}
+/* small copy for page detection: short side 240px, smoothly shrunk (rough shrinking adds speckle that hides faint edges) */
+function smallOf(src,S=240){const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height,k=Math.min(1,S/Math.min(sw,sh)),W=Math.max(1,Math.round(sw*k)),H=Math.max(1,Math.round(sh*k)),c=document.createElement('canvas');c.width=W;c.height=H;
+  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(src,0,0,W,H);return x.getImageData(0,0,W,H)}
 /* turn a full-size photo (canvas) into a finished page: flatten to A4 when the whole page is found, else just shrink */
-async function makePage(cv){
-  const r=Scan.analyse(smallOf(cv,200));
+async function makePage(cv,seen){   // seen: outline the live view had just confirmed, used if this one frame is unlucky
+  let r=Scan.analyse(smallOf(cv));if(!r.ok&&seen)r={ok:true,quad:seen};
   if(r.ok){const q=r.quad.map(p=>[p[0]*cv.width,p[1]*cv.height]),sz=Scan.outSize(q),big=cv.getContext('2d').getImageData(0,0,cv.width,cv.height),f=Scan.warp(big,q,sz.w,sz.h),o=document.createElement('canvas');
     o.width=sz.w;o.height=sz.h;o.getContext('2d').putImageData(new ImageData(f.data,sz.w,sz.h),0,0);return{blob:await blobOf(o),flat:true}}
   const k=Math.min(1,2200/Math.max(cv.width,cv.height)),o=document.createElement('canvas');o.width=Math.round(cv.width*k);o.height=Math.round(cv.height*k);
@@ -931,8 +1000,10 @@ function camTick(){
   if(!cam)return;const v=$('#camv');cam.tick++;
   if(v.videoWidth&&!cam.busy){
     const vw=v.videoWidth,vh=v.videoHeight;$('#camsvg').setAttribute('viewBox',`0 0 ${vw} ${vh}`);
-    const r=Scan.analyse(smallOf(v,200));let hint=Scan.HINTS[r.reason]||'',good=false,poly='';
-    if(r.found){poly=r.quad.map(p=>`${p[0]*vw},${p[1]*vh}`).join(' ')}
+    let r=Scan.analyse(smallOf(v));
+    if(r.ok){cam.ok=r;cam.miss=0}else if(cam.ok&&++cam.miss<=2)r=cam.ok;else cam.ok=null;   // ride over a frame or two of flicker
+    let hint=Scan.HINTS[r.reason]||'',good=false,poly='';
+    if(r.show){poly=r.quad.map(p=>`${p[0]*vw},${p[1]*vh}`).join(' ')}
     if(r.ok){
       const q=r.quad,moved=cam.last?Math.max(...q.map((p,i)=>Math.hypot(p[0]-cam.last[i][0],p[1]-cam.last[i][1]))):1;cam.last=q;
       cam.still=moved<0.02?(cam.still||0)+1:0;
@@ -956,9 +1027,9 @@ async function camShoot(){
   if(!cam||cam.busy)return;cam.busy=true;cam.armed=false;cam.since=0;
   try{const v=$('#camv'),cv=document.createElement('canvas');cv.width=v.videoWidth;cv.height=v.videoHeight;cv.getContext('2d',{willReadFrequently:true}).drawImage(v,0,0);
     $('#camflash').classList.remove('on');void $('#camflash').offsetWidth;$('#camflash').classList.add('on');try{navigator.vibrate&&navigator.vibrate(40)}catch{}
-    setHint('Straightening…');const p=pushPage(await makePage(cv));camThumb();
+    setHint('Straightening…');const p=pushPage(await makePage(cv,cam.ok&&cam.ok.quad));camThumb();
     setHint(p.flat?`Page ${scanPages.length} saved. Next page…`:`Page ${scanPages.length} saved, not straightened (whole page wasn't in view)`)}
-  catch(e){toast('Could not capture: '+e.message)}finally{if(cam){cam.busy=false;cam.last=null;cam.still=0}}}
+  catch(e){toast('Could not capture: '+e.message)}finally{if(cam){cam.busy=false;cam.last=null;cam.still=0;cam.ok=null}}}
 $('#camshut').onclick=camShoot;
 $('#camx').onclick=()=>{stopCam();scanPages.length?(drawScan(),$('#scan').style.display='flex'):closeScan()};
 $('#camdone').onclick=()=>{stopCam();if(scanPages.length){drawScan();$('#scan').style.display='flex'}else closeScan()};

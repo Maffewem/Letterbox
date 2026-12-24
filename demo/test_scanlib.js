@@ -31,6 +31,15 @@ ok(Scan.analyse(photo(200,240,[[70,80],[130,82],[128,150],[72,148]])).reason==='
 ok(Scan.analyse(photo(200,240,[[2,2],[198,3],[197,238],[3,237]])).reason==='near','page filling the frame -> "near"');
 {const d=new Uint8ClampedArray(200*240*4);for(let i=0;i<d.length;i+=4){d[i]=d[i+1]=d[i+2]=40+(i/4)%7;d[i+3]=255}
  ok(Scan.analyse({data:d,width:200,height:240}).reason==='nopage','empty desk -> "nopage"')}
+// hard scenes: shadow across the page, pale desks, a printed table that must not be mistaken for the page
+function shade(im,f){for(let y=0;y<im.height;y++)for(let x=0;x<im.width;x++){const o=(y*im.width+x)*4,k=f(x/im.width,y/im.height);for(let c=0;c<3;c++)im.data[o+c]*=k}return im}
+const upright=[[30,60],[212,66],[208,330],[26,322]],worst=(r,q,w,h)=>r.found?Math.max(...r.quad.map((p,i)=>Math.hypot(p[0]*w-q[i][0],p[1]*h-q[i][1]))):99;
+const phoneShadow=(x,y)=>.6+.4/(1+Math.exp((x-.2-y*.45)/.02));
+for(const[name,bg,f]of[['shadow across the page, beige desk',[196,184,160],phoneShadow],['shadow across the page, dark desk',[60,48,42],phoneShadow],['cream desk',[214,205,186],()=>1],['pale grey desk',[216,216,216],()=>1],['pale grey desk with shadow',[216,216,216],phoneShadow]]){
+  const r=Scan.analyse(shade(photo(240,426,upright,{bg,blur:1}),f)),e=worst(r,upright,240,426);ok(r.ok&&e<4,name+': page found, corners within '+e.toFixed(1)+'px ('+r.reason+')')}
+{const im=photo(240,426,upright,{bg:[236,236,236],blur:0});   // no visible page edge at all: must refuse, never crop to the print
+ for(const[x0,y0,x1,y1]of[[50,190,190,270]])for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(y===y0||y===y1||x===x0||x===x1){const o=(y*240+x)*4;im.data[o]=im.data[o+1]=im.data[o+2]=60}
+ const r=Scan.analyse(im);ok(!r.ok,'invisible page edge with a printed table -> not captured ('+r.reason+')')}
 // flatten: take a bigger photo with the same geometry, detect on a small copy, warp, compare with the flat original
 const S=3,bigQ=tilted.map(p=>[p[0]*S,p[1]*S]),big=photo(600,720,bigQ);
 const sz=Scan.outSize(bigQ);ok(Math.abs(sz.h/sz.w-Scan.A4)<0.03,'output is A4 proportion '+sz.w+'x'+sz.h);
@@ -43,7 +52,10 @@ const corners=[0,19,c1.length-20,c1.length-1].map(i=>c1[i]);ok(corners.every(v=>
 // readability
 function crop(im){return im}
 const good=Scan.quality(Scan.warp(photo(600,720,bigQ),bigQ,600,849)),soft=Scan.quality(Scan.warp(photo(600,720,bigQ,{blur:3}),bigQ,600,849)),dim=Scan.quality(Scan.warp(photo(600,720,bigQ,{bright:.32}),bigQ,600,849));
-console.log('  sharpness good/soft:',good.sharp.toFixed(0),soft.sharp.toFixed(0),' mean good/dim:',good.mean.toFixed(0),dim.mean.toFixed(0));
+console.log('  sharpness good/soft:',good.sharp.toFixed(2),soft.sharp.toFixed(2),' mean good/dim:',good.mean.toFixed(0),dim.mean.toFixed(0));
 ok(!good.blurry&&!good.dark&&!good.flat,'sharp, bright page reads as readable');
 ok(soft.blurry,'blurred page flagged');ok(dim.dark,'dark page flagged');
+{const im=Scan.warp(photo(600,720,bigQ,{bright:.7}),bigQ,600,849);   // a short letter: a few lines, the rest white space
+ for(let y=230;y<849;y++)for(let x=0;x<600;x++){const o=(y*600+x)*4;im.data[o]=im.data[o+1]=im.data[o+2]=165}
+ const s=Scan.quality(im);ok(!s.blurry&&!s.dark&&!s.flat,'short letter, mostly white space, reads as readable')}
 process.exit(fails?1:0);

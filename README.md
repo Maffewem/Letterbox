@@ -124,7 +124,7 @@ appear under the Amount box in the document view, one tap to use.
 ## What's UK-specific
 
 * **Dates** read day-first (03/04/2025 = 3 April); "3rd March 2026" style too.
-* **Tax year** 6 April to 5 April (`2025/26`), including P60/P45/SA302 "tax year to 5 April 2025" wording.
+* **Tax year** 6 April to 5 April (`2025/26`), only on papers about money (pay, tax, banking, bills, invoices, insurance, pensions), including P60/P45/SA302 "tax year to 5 April 2025" wording.
 * **£ amounts**, preferring "total / amount due / payable".
 * **UK identifiers**: postcodes, VAT, company numbers, NI numbers (validated prefixes), UTR, sort codes/IBAN, passport, driving licence and BRP numbers. The sensitive ones are *flagged and auto-tagged "Sensitive"*, not copied into separate fields.
 * **Correspondents** auto-detected: HMRC, DVLA/DVSA, DWP, NHS, Land Registry, TV Licensing, councils, big banks, energy/water/telecom, insurers, pension providers.

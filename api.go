@@ -337,14 +337,14 @@ func ftsQuery(q string) string {
 }
 
 type filter struct {
-	typ, corr, tag, taxYear, physical string
-	reviewed                          *bool
-	archived                          bool
-	revisit                           string
-	collection                        int64
-	searching                         bool
-	uid                               int64 // only what this person may see
-	person                            string
+	typ, corr, tag, taxYear, year, physical string
+	reviewed                                *bool
+	archived                                bool
+	revisit                                 string
+	collection                              int64
+	searching                               bool
+	uid                                     int64 // only what this person may see
+	person                                  string
 }
 
 func (f filter) where() ([]string, []any) {
@@ -365,6 +365,9 @@ func (f filter) where() ([]string, []any) {
 	}
 	if f.taxYear != "" {
 		add("d.tax_year=?", f.taxYear)
+	}
+	if f.year != "" {
+		add("substr(d.doc_date,1,4)=?", f.year)
 	}
 	if f.physical != "" {
 		add("d.physical=?", f.physical)
@@ -400,7 +403,7 @@ func (f filter) where() ([]string, []any) {
 
 func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 	qp := r.URL.Query()
-	f := filter{uid: uidOf(r), person: qp.Get("person"), typ: qp.Get("type"), corr: qp.Get("correspondent"), tag: qp.Get("tag"), taxYear: qp.Get("tax_year"), physical: qp.Get("physical"), archived: truthy(qp.Get("archived")), revisit: qp.Get("revisit"), searching: strings.TrimSpace(qp.Get("q")) != ""}
+	f := filter{uid: uidOf(r), person: qp.Get("person"), typ: qp.Get("type"), corr: qp.Get("correspondent"), tag: qp.Get("tag"), taxYear: qp.Get("tax_year"), year: qp.Get("year"), physical: qp.Get("physical"), archived: truthy(qp.Get("archived")), revisit: qp.Get("revisit"), searching: strings.TrimSpace(qp.Get("q")) != ""}
 	if c, err := strconv.ParseInt(qp.Get("collection"), 10, 64); err == nil {
 		f.collection = c
 	}
@@ -672,6 +675,9 @@ func (s *Server) patchDoc(w http.ResponseWriter, r *http.Request) {
 			if _, err := t.Exec("update documents set "+strings.Join(sets, ", ")+" where id=?", append(args, id)...); err != nil {
 				return err
 			}
+			if err := syncTaxYear(t, id, str(row["doc_type"]), str(row["doc_date"])); err != nil {
+				return err
+			}
 		}
 		if has("tags") {
 			var names []string
@@ -864,7 +870,10 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 		"correspondents":   queryMaps(q, "select c.name, count(*) n from "+docs+" d join correspondents c on c.id=d.correspondent_id group by c.id order by n desc, c.name"),
 		"tags":             queryMaps(q, "select t.name, count(*) n from tags t join document_tags x on x.tag_id=t.id join "+docs+" d on d.id=x.document_id group by t.id order by n desc, t.name"),
 		"tax_years":        queryMaps(q, "select tax_year name, count(*) n from "+docs+" where tax_year is not null group by tax_year order by tax_year desc"),
+		"years":            queryMaps(q, "select substr(doc_date,1,4) name, count(*) n from "+docs+" where doc_date is not null group by 1 order by 1 desc"),
 		"all_types":        allTypes,
+		"tax_year_types":   taxYearTypes,
+		"money_types":      moneyTypes,
 		"current_tax_year": taxYearFor(time.Now()),
 		"ocr_available":    ocrAvailable(),
 		"last_backup":      lb,

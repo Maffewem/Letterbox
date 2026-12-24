@@ -218,8 +218,9 @@ func insertDoc(a Analysis, ex Extracted, sha, originalName, ext, rel, thumb, sou
 			if ev.Correspondent != "" {
 				a.Correspondent = ev.Correspondent
 			}
-			if ev.DocType != "" {
+			if ev.DocType != "" && ev.DocType != a.DocType {
 				a.DocType = ev.DocType
+				a.TaxYear = autoTaxYear(a.DocType, a.DocDate)
 			}
 			var d time.Time
 			has := false

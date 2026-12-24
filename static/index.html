@@ -82,8 +82,14 @@ h2{margin:0 0 12px;font-size:17px}.mute{color:var(--mute)}.small{font-size:13px}
 .stat{display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;cursor:pointer;font:inherit;color:inherit}
 button.stat:hover{border-color:var(--brand)}.stat .big{margin:2px 0}.stat .btn{margin-top:8px}.stat.static{cursor:default}
 .tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-.tools select{width:auto;min-width:0;padding:8px 30px 8px 12px;border-radius:99px;background-color:var(--card);font-weight:500}
-.tools select.on{border-color:var(--brand);color:var(--brand)}
+.fp{position:relative;display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-weight:500}
+.fp .t{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fp .cv{width:10px;height:6px;color:var(--mute)}.fp:hover{border-color:var(--mute)}
+.fp select{position:absolute;inset:0;width:100%;height:100%;min-width:0;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font-size:16px}
+.fp:has(select:focus-visible){outline:2px solid var(--brand);outline-offset:2px}
+.fp.on{border-color:var(--brand);color:var(--brand);background:color-mix(in srgb,var(--brand) 10%,var(--card));padding-right:34px}
+.fp .x{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:28px;height:28px;border:0;background:none;color:inherit;font-size:18px;line-height:1;cursor:pointer;border-radius:50%}.fp .x:hover{background:var(--chip)}
+.pill .n{font-size:12px;background:var(--brand);color:var(--brand-ink);border-radius:99px;padding:1px 7px}.pill.on .n{background:var(--brand-ink);color:var(--brand)}
+.lnk{border:0;background:none;color:var(--brand);cursor:pointer;padding:8px 6px;font-weight:500}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:500}.pill.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{border:0;background:var(--card);padding:7px 10px;cursor:pointer;color:var(--mute);display:flex}.seg button.on{background:var(--chip);color:var(--ink)}
 .rows{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
@@ -101,6 +107,9 @@ button.stat:hover{border-color:var(--brand)}.stat .big{margin:2px 0}.stat .btn{m
 .chip{display:inline-block;background:var(--chip);border-radius:999px;padding:1px 9px;font-size:12px;margin:2px 3px 0 0}
 .chip.ok{background:var(--okbg);color:var(--ok)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}
 mark{background:var(--mark);color:inherit;border-radius:3px}
+.eh{font-size:14px;margin:20px 2px 8px;color:var(--mute)}.card.evs{padding:4px 16px}.ev{display:flex;gap:12px;align-items:flex-start;padding:11px 0;color:inherit;text-decoration:none;border-bottom:1px solid var(--line)}.ev:last-child{border-bottom:0}
+#main a.ev{color:var(--ink);text-decoration:none}a.ev:hover .em span:not(.ed){text-decoration:underline}.ev .ei{flex:none;width:30px;height:30px;border-radius:50%;background:var(--chip);display:flex;align-items:center;justify-content:center;color:var(--brand)}.ev .ei .ic{width:16px;height:16px}
+.ev .em{flex:1;min-width:0;padding-top:4px;overflow-wrap:anywhere}.ev .ed{display:block;font-size:13px;color:var(--mute);margin-top:2px}.ev time{flex:none;padding-top:5px;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}.ev.bad .ei,.ev.bad b{color:var(--bad)}
 table{width:100%;border-collapse:collapse}td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}tr.row{cursor:pointer}tr.row:hover td{background:var(--chip)}
 #drawer{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:20}#drawer.on{display:block}
@@ -216,17 +225,20 @@ async function api(url,opt={}){
   if(!r.ok){let d;try{d=(await r.json()).detail}catch{}; const e=new Error(typeof d==='string'?d:(d&&d.message)||r.statusText);e.detail=d;e.status=r.status;throw e}
   return r.json();
 }
-const state={v:'home',f:{type:'',correspondent:'',tag:'',tax_year:'',reviewed:''},q:'',meta:null,list:[],sel:null};
+const NOF={type:'',correspondent:'',tag:'',year:'',tax_year:'',person:'',reviewed:'',revisit:'',archived:'',collection:''};
+const state={v:'home',f:{...NOF},q:'',meta:null,list:[],sel:null};
+// setF starts a fresh view of Documents: earlier filters and search words never carry over into it.
+function setF(o){state.f={...NOF,...o};state.q='';$('#q').value=''}
 let queue=[];
 
 /* ---------- navigation ---------- */
 const VIEWS=['home','docs','collections','paper','rules','log','account','backups'];
-document.querySelectorAll('#nav a[data-v],#tabs a[data-v]').forEach(a=>a.onclick=()=>{if(a.dataset.v==='docs')state.f.collection='';go(a.dataset.v)});
+document.querySelectorAll('#nav a[data-v],#tabs a[data-v]').forEach(a=>a.onclick=()=>{if(a.dataset.v==='docs')setF({});go(a.dataset.v)});
 function mark(v){document.querySelectorAll('#nav a,#tabs a[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===v))}
 function go(v){if(location.hash!=='#'+v)history.pushState(null,'','#'+v);route()}
 function route(){const h=location.hash.slice(1);
   if(h.startsWith('doc/')){if(!state.meta)render();showDoc(+h.slice(4));return}
-  hideDrawer();state.v=VIEWS.includes(h)?h:'home';if(state.v!=='docs')selOff(true);mark(state.v);render()}
+  hideDrawer();const was=state.v;state.v=VIEWS.includes(h)?h:'home';if(was==='docs'&&state.v!=='docs')setF({});if(state.v!=='docs')selOff(true);mark(state.v);render()}
 addEventListener('popstate',route);
 /* ---------- search box: instant results + suggestions ---------- */
 const recent=()=>{try{return JSON.parse(localStorage.getItem('lb_recent')||'[]')}catch{return[]}};
@@ -236,7 +248,7 @@ const sug=$('#sug');
 function sugHide(){sug.style.display='none';sug.innerHTML=''}
 const ACTS=[['Scan a document','scan','camera'],['Upload files','upload','upload'],['Back up now','backup','cloud'],['Review what needs checking','review','check'],['Shred day: what is ready','shred','paper'],['Revisit: keep or archive','revisit','check'],['Collections and imports','collections','grid'],['Open rules','rules','tag'],['Activity log','log','log']];
 async function runAct(a){if(a==='scan')openScan();else if(a==='upload')pick.click();else if(a==='backup')doBackup()
-  else if(a==='review')startReview();else if(a==='shred')go('paper');else if(a==='revisit'){state.f.revisit='due';go('docs')}else if(a==='collections')go('collections');else if(a==='rules')go('rules');else if(a==='log')go('log')}
+  else if(a==='review')startReview();else if(a==='shred')go('paper');else if(a==='revisit'){setF({revisit:'due'});go('docs')}else if(a==='collections')go('collections');else if(a==='rules')go('rules');else if(a==='log')go('log')}
 async function sugShow(){
   const q=$('#q').value.trim(),my=++sugSeq;let h='';
   if(q.length<2){const r=recent();if(r.length)h='<h4>Recent searches</h4>'+r.map(x=>`<a data-q="${esc(x)}">${esc(x)}</a>`).join('')}
@@ -251,8 +263,7 @@ sug.onmousedown=e=>{e.preventDefault();const a=e.target.closest('a');if(!a)retur
   if(d.act){$('#q').value='';$('#q').blur();runAct(d.act);return}
   if(d.doc){openDoc(+d.doc);return}
   if(d.q!=null){$('#q').value=d.q;state.q=d.q;addRecent(d.q);go('docs');return}
-  if(d.corr){state.f.correspondent=d.corr}else if(d.tag){state.f.tag=d.tag}else if(d.type){state.f.type=d.type}
-  state.q='';$('#q').value='';go('docs')};
+  setF(d.corr?{correspondent:d.corr}:d.tag?{tag:d.tag}:{type:d.type||''});go('docs')};
 $('#q').onfocus=sugShow;$('#q').onblur=()=>setTimeout(sugHide,120);
 $('#q').oninput=e=>{clearTimeout(qt);sugShow();qt=setTimeout(()=>{state.q=e.target.value;if(state.v==='docs'&&!location.hash.startsWith('#doc/'))docs();else go('docs')},150)};
 $('#q').onkeydown=e=>{const items=[...sug.querySelectorAll('a')],cur=sug.querySelector('a.sel');
@@ -330,7 +341,7 @@ function todayCard(m,rem,rdy){
   const bk=m.backup||{},be=bk.error||(bk.cloud||{}).error;if(be)acts.push({k:'Backup',h:'The last backup had a problem',p:esc(be),b:'See backups',f:"go('backups')"});
   if(t.inbox)acts.push({k:'Check',h:`${t.inbox} document${t.inbox==1?'':'s'} to check`,p:`About ${Math.max(1,Math.round(t.inbox*12/60))} min: one tap each when the details are right.`,b:'Start reviewing',f:'startReview()'});
   if(soon.length)acts.push({k:'Due soon',h:`${soon.length} thing${soon.length==1?'':'s'} due within a week`,p:esc(soon[0].title)+(soon.length>1?` and ${soon.length-1} more`:''),b:'Open it',f:`openDoc(${soon[0].id})`});
-  if(m.revisit&&m.revisit.due)acts.push({k:'Revisit',h:`${m.revisit.due} document${m.revisit.due==1?'':'s'} to keep or archive`,p:'You asked to be reminded: still needed, or time to archive?',b:'Have a look',f:"state.f.revisit='due';go('docs')"});
+  if(m.revisit&&m.revisit.due)acts.push({k:'Revisit',h:`${m.revisit.due} document${m.revisit.due==1?'':'s'} to keep or archive`,p:'You asked to be reminded: still needed, or time to archive?',b:'Have a look',f:"setF({revisit:'due'});go('docs')"});
   if(rdy.length)acts.push({k:'Shred day',h:`${rdy.length} paper${rdy.length==1?'':'s'} ready to shred`,p:'Scanned, checked and backed up.',b:'See the list',f:"go('paper')"});
   if(m.suggestions)acts.push({k:'Group',h:`${m.suggestions} collection suggestion${m.suggestions==1?'':'s'}`,p:'Documents that look like they belong together.',b:'Take a look',f:"go('collections')"});
   if(t.docs&&isAdmin()&&!m.last_safe_backup)acts.push({k:'Safety',h:'No backup away from the server',p:'Make one before you shred anything.',b:'Back up now',f:"runAct('backup')"});
@@ -341,7 +352,7 @@ function todayCard(m,rem,rdy){
     ${acts.length>1?`<div class="later">${acts.slice(1).map(x=>`<a onclick="${x.f}">${x.h}</a>`).join('')}</div>`:''}</div>`}
 async function home(){
   const m=state.meta,t=m.totals;const [rem,sd]=await Promise.all([api('/api/reminders?days=90'),api('/api/shred?verdict=ready')]);const rdy=sd.items;
-  const ty=m.tax_years.map(x=>`<tr class="row" data-ty="${esc(x.name)}" onclick="state.f.tax_year=this.dataset.ty;go('docs')"><td>${esc(x.name)}${x.name===m.current_tax_year?' <span class="chip">current</span>':''}</td><td class="mute" style="text-align:right">${x.n} document${x.n==1?'':'s'}</td></tr>`).join('');
+  const yrs=(k,l)=>`<table>${l.map(x=>`<tr class="row" data-y="${esc(x.name)}" onclick="setF({${k}:this.dataset.y});go('docs')"><td>${esc(x.name)}${k==='tax_year'&&x.name===m.current_tax_year?' <span class="chip">current</span>':''}</td><td class="mute" style="text-align:right">${x.n} document${x.n==1?'':'s'}</td></tr>`).join('')}</table>`;
   const lb=m.last_safe_backup?`<span class="mute small">Last copy kept elsewhere: ${dmyt(m.last_safe_backup)}</span>`:m.last_backup?'<b class="small" style="color:var(--warn)">Only on the server\'s own disk. If that fails, it goes too.</b>':'<b style="color:var(--bad)">No backup yet</b>';
   const store=m.cloud.enabled?`${I('cloud')} Cloud storage: ${m.cloud.waiting?`<b style="color:var(--warn)">${m.cloud.waiting} waiting to upload</b>`:'<b style="color:var(--ok)">everything uploaded</b>'}${m.cloud.last_ok?' · last upload '+dmyt(m.cloud.last_ok):' · no upload has completed yet, check the rclone container'}`
     :m.mirror.enabled?`${I('cloud')} Cloud folder copy: ${m.mirror.pending?`<b style="color:var(--warn)">${m.mirror.pending} waiting</b> <button class="btn" onclick="syncMirror()">Sync now</button>`:'<b style="color:var(--ok)">all documents copied</b>'}${m.mirror.error?` · <span style="color:var(--bad)">${esc(m.mirror.error)}</span>`:''}`
@@ -358,14 +369,15 @@ async function home(){
   ${!t.docs?`<div class="card welcome" style="margin-bottom:16px"><h2>Getting started</h2><ol><li><b>Scan or upload</b> a letter, bill or certificate.</li><li><b>Check the details</b> that were filled in for you (date, sender, type).</li><li><b>Back up</b>, then use <b>Paper</b> to see which originals are safe to shred.</li></ol></div>`:''}
   ${!m.ocr_available?`<div class="banner small"><b>OCR is off.</b> Scanned pages and photos can be stored but not searched. Install Tesseract (<code>brew install tesseract</code> on a Mac, <code>apt install tesseract-ocr</code> on Linux) and restart. ${m.needs_ocr?`${m.needs_ocr} document(s) are waiting for it.`:''}</div>`:''}
   <div class="stats">
-    <button class="stat" onclick="state.f.reviewed='false';go('docs')"><span class="mute small">To review</span><span class="big">${t.inbox||0}</span><span class="mute small">${t.inbox?'Tap to check what was filled in':'All caught up'}</span></button>
+    <button class="stat" onclick="setF({reviewed:'false'});go('docs')"><span class="mute small">To review</span><span class="big">${t.inbox||0}</span><span class="mute small">${t.inbox?'Tap to check what was filled in':'All caught up'}</span></button>
     <button class="stat" onclick="go('paper')"><span class="mute small">Paper still at home</span><span class="big">${t.paper_left||0}</span><span class="mute small">${t.shredded||0} destroyed so far</span></button>
     <div class="stat static" ${isAdmin()?'':'hidden'}><span class="mute small">Backup</span><span style="font-size:18px;font-weight:600;margin:4px 0">${m.last_safe_backup?'Backed up':'Not safely backed up'}</span>${lb}<span><button class="btn pri" id="bk">Back up now</button> <span class="small mute" id="bkm"></span></span><a class="small" href="#backups" style="margin-top:6px">${m.backup?m.backup.every==='off'?'Schedule is off':(m.backup.every==='daily'?'Every day':'Every Sunday')+' at '+hh(m.backup.hour):'Backups'}</a></div>
   </div>
   <div class="grid g2">
     <div class="card"><h2>Coming up</h2>${rem.length?`<table>${rem.map(r=>`<tr class="row" onclick="openDoc(${r.id})"><td>${dmy(r.due_date)}<br><span class="chip ${r.days<0?'bad':r.days<=14?'warn':''}">${r.days<0?-r.days+' days ago':r.days===0?'today':r.days>60?'in '+Math.round(r.days/30)+' months':'in '+r.days+' days'}</span></td><td>${r.expiry?'<span class="mute small">Expires</span><br>':''}${esc(r.title)}${r.amount?'<br><span class="mute small">'+gbp(r.amount)+'</span>':''}</td></tr>`).join('')}</table>`:'<p class="mute">Nothing due in the next 90 days. Dates after words like “expires” or “payment due” are picked up automatically.</p>'}</div>
-    <div class="card"><h2>By tax year <span class="mute small" style="font-weight:400">6 Apr – 5 Apr</span></h2>${ty?`<table>${ty}</table>`:'<p class="mute">Nothing yet.</p>'}
-      <p class="small"><a href="/api/export.csv${m.current_tax_year?'?tax_year='+encodeURIComponent(m.current_tax_year):''}">Download ${m.current_tax_year} list for your accountant (CSV)</a></p></div>
+    <div class="card"><h2>By year</h2>${m.years.length?yrs('year',m.years.slice(0,6))+(m.years.length>6?'<p class="mute small">Older years are in the Year filter on Documents.</p>':''):'<p class="mute">Nothing yet.</p>'}
+      ${m.tax_years.length?`<h2 style="margin-top:18px">Tax years <span class="mute small" style="font-weight:400">Money papers only, 6 Apr – 5 Apr</span></h2>${yrs('tax_year',m.tax_years.slice(0,6))}
+      <p class="small"><a href="/api/export.csv?tax_year=${encodeURIComponent(m.current_tax_year)}">Download ${m.current_tax_year} list for your accountant (CSV)</a></p>`:''}</div>
   </div>
   <div class="foot small mute"><div>${store}</div>
     <div>Add documents by dragging files (or whole folders) onto this window, with Upload, or by dropping them in the <code>consume</code> folder. Several photos of one letter? Use Scan.</div>
@@ -378,7 +390,8 @@ async function home(){
 let dseq=0;
 const viewMode=()=>{try{return localStorage.getItem('lb_view')||'list'}catch{return'list'}};
 function setView(v){try{localStorage.setItem('lb_view',v)}catch{}docs()}
-function sel(key,label,items){const cur=state.f[key];return `<select data-f="${key}" class="${cur?'on':''}" aria-label="${label}"><option value="">${label}</option>${items.map(i=>`<option value="${esc(i.name)}" ${cur===i.name?'selected':''}>${esc(i.name)} (${i.n})</option>`).join('')}</select>`}
+function sel(key,label,items){const cur=state.f[key];if(!cur&&!(items||[]).length)return '';
+  return `<span class="fp${cur?' on':''}"><span class="t" aria-hidden="true">${esc(cur||label)}</span>${cur?'':'<svg class="cv" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'}<select data-f="${key}" aria-label="${label}"><option value="">${cur?'Any':label}</option>${(items||[]).map(i=>`<option value="${esc(i.name)}" ${cur===i.name?'selected':''}>${esc(i.name)} (${i.n})</option>`).join('')}</select>${cur?`<button type="button" class="x" aria-label="Clear ${label}" onclick="state.f.${key}='';docs()">×</button>`:''}</span>`}
 async function docs(){
   const my=++dseq,m=state.meta,p=new URLSearchParams({q:state.q,limit:120});
   let col=null;if(state.f.collection){col=(m.collections||[]).find(c=>c.id==state.f.collection)||null;if(!col)state.f.collection=''}
@@ -398,13 +411,13 @@ async function docs(){
     <div class="ph"><h1 class="pt">Documents</h1><div class="bar" style="margin:0;align-items:center">
       <div class="seg" role="group" aria-label="View"><button class="${vm==='list'?'on':''}" title="List" aria-label="List view" onclick="setView('list')">${I('list')}</button><button class="${vm==='grid'?'on':''}" title="Thumbnails" aria-label="Thumbnail view" onclick="setView('grid')">${I('grid')}</button></div>
       <button class="btn" onclick="${state.sel?'selOff()':'selOn()'}">${state.sel?'Done':'Select'}</button></div></div>
-    ${col?collHead(col):''}<div class="tools"><button class="pill ${inbox?'on':''}" onclick="state.f.reviewed='${inbox?'':'false'}';docs()">To review${m.totals.inbox?` (${m.totals.inbox})`:''}</button>
-      <button class="pill ${state.f.revisit==='due'?'on':''}" onclick="state.f.revisit='${state.f.revisit==='due'?'':'due'}';docs()">Revisit due${m.revisit.due?` (${m.revisit.due})`:''}</button>
+    ${col?collHead(col):''}<div class="tools">${m.totals.inbox||inbox?`<button class="pill ${inbox?'on':''}" aria-pressed="${inbox}" onclick="${inbox?"state.f.reviewed=''":"setF({reviewed:'false',collection:state.f.collection})"};docs()">To review${m.totals.inbox?` <b class="n">${m.totals.inbox}</b>`:''}</button>`:''}
+      ${m.revisit.due||state.f.revisit?`<button class="pill ${state.f.revisit==='due'?'on':''}" aria-pressed="${state.f.revisit==='due'}" onclick="${state.f.revisit==='due'?"state.f.revisit=''":"setF({revisit:'due'})"};docs()">Revisit due${m.revisit.due?` <b class="n">${m.revisit.due}</b>`:''}</button>`:''}
       ${m.revisit.archived||state.f.archived?`<button class="pill ${state.f.archived?'on':''}" onclick="state.f.archived='${state.f.archived?'':'true'}';docs()">Archived (${m.revisit.archived})</button>`:''}
-      ${sel('type','Type',m.types)}${sel('correspondent','From',m.correspondents)}${sel('tax_year','Tax year',m.tax_years)}${m.tags.length?sel('tag','Tag',m.tags):''}${(m.people||[]).length?sel('person','Person',m.people):''}
-      ${(active.length||inbox||state.q)?`<button class="btn" onclick="state.f={type:'',correspondent:'',tag:'',tax_year:'',reviewed:'',revisit:'',archived:'',collection:''};state.q='';$('#q').value='';docs()">Clear all</button>`:''}</div>
+      ${sel('type','Type',m.types)}${sel('correspondent','From',m.correspondents)}${sel('year','Year',m.years)}${sel('tax_year','Tax year',m.tax_years)}${sel('tag','Tag',m.tags)}${sel('person','Person',(m.people||[]).filter(p=>p.n))}
+      ${(active.length||inbox||state.q)?`<button class="lnk" onclick="setF({});docs()">Clear all</button>`:''}</div>
     <p class="mute small" style="margin:0 0 10px">${r.total} document${r.total==1?'':'s'}${state.q?` matching “${esc(state.q)}”`:''}</p>
-    ${r.items.length?(vm==='grid'?`<div class="docs">${r.items.map(item).join('')}</div>`:`<div class="rows">${r.items.map(item).join('')}</div>`):`<div class="card mute">${r.total===0&&!m.totals.docs?'No documents yet. Scan or upload your first one from Home.':'Nothing matches. Try fewer words or clear a filter.'}</div>`}</div>`;
+    ${r.items.length?(vm==='grid'?`<div class="docs">${r.items.map(item).join('')}</div>`:`<div class="rows">${r.items.map(item).join('')}</div>`):`<div class="card mute">${r.total===0&&!m.totals.docs?'No documents yet. Scan or upload your first one from Home.':inbox&&!m.totals.inbox?'Everything has been checked. <a href="#" onclick="setF({});docs();return false">Show all documents</a>':'Nothing matches. Try fewer words or clear a filter.'}</div>`}</div>`;
   document.querySelectorAll('.tools select').forEach(el=>el.onchange=()=>{state.f[el.dataset.f]=el.value;docs()});
   drawSel();
 }
@@ -413,7 +426,7 @@ function amtHint(d){const m=d.uk_meta||{},l=m.amounts||[];if(!l.length)return ''
   const gbp=v=>'£'+Number(v).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2});
   return `<div class="small mute" style="margin-top:6px">${m.amount_unsure?"Couldn't tell which figure is the amount. Tap the right one:":m.amount_label?`Taken from “${esc(m.amount_label)}”. Other figures on the page:`:'Figures on the page:'}</div>
   <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">${l.map(x=>`<button type="button" class="chip" style="cursor:pointer;border:0" onclick="$('#f_amount').value=${Number(x.value)};$('#f_amount').focus()">${esc(x.label)} ${gbp(x.value)}</button>`).join('')}</div>`}
-function openColl(id){state.f.collection=id;state.f.reviewed='';go('docs')}
+function openColl(id){setF({collection:id});go('docs')}
 function collHead(c){
   return `<div class="card" style="margin-bottom:12px${c.held?';border-color:var(--warn)':''}">
     <div class="bar" style="margin:0 0 6px;align-items:center"><button class="btn" onclick="state.f.collection='';go('collections')">← All collections</button>
@@ -427,7 +440,7 @@ function collHead(c){
       <a class="btn" href="/api/collections/${c.id}/export.zip">Download all (zip)</a>
       <button class="btn" onclick="collRename(${c.id})">Rename</button>
       <button class="btn bad" onclick="collDelete(${c.id})">${c.held?'Release all':'Remove group'}</button></div></div>`}
-async function collSorted(id){try{await api('/api/collections/'+id,{method:'PATCH',json:{sorted:true}});toast('Released to your library. They still need checking.');state.f.collection='';go('docs')}catch(e){toast(e.message)}}
+async function collSorted(id){try{await api('/api/collections/'+id,{method:'PATCH',json:{sorted:true}});toast('Released to your library. They still need checking.');setF({});go('docs')}catch(e){toast(e.message)}}
 async function collRename(id){const c=state.meta.collections.find(x=>x.id==id),n=prompt('Rename this collection',c.name);if(!n||n===c.name)return;
   try{await api('/api/collections/'+id,{method:'PATCH',json:{name:n}});render()}catch(e){toast(e.message)}}
 async function collDelete(id){const c=state.meta.collections.find(x=>x.id==id);
@@ -527,12 +540,12 @@ function drawDoc(){
   const d=cur,s=d.shred,r=d.retention,isPdf=d.mime==='application/pdf';
   $('#prev').innerHTML=(d.mime||'').startsWith('image/')?`<img src="/api/documents/${d.id}/file">`:`<iframe src="/api/documents/${d.id}/file#view=FitH"></iframe>`;
   const st=s.steps;
-  const verdict={ready:['ok','Ready to shred','Every check has passed.'],keep:['bad','Keep the paper original',r.basis],pending:['warn','Not yet safe to shred',''],shredded:['ok','Paper original destroyed','Recorded in the activity log.']}[s.verdict];
+  const m=state.meta,verdict={ready:['ok','Ready to shred','Every check has passed.'],keep:['bad','Keep the paper original',r.basis],pending:['warn','Not yet safe to shred',''],shredded:['ok','Paper original destroyed','Recorded in the activity log.']}[s.verdict];
   const meta=d.uk_meta||{},qi=queue.indexOf(d.id),more=qi>=0&&qi<queue.length-1;
   const miss=[!d.correspondent&&'sender',!d.doc_date&&'date',d.doc_type==='Other'&&'type'].filter(Boolean);
   const review=!d.reviewed&&!editing?`<div class="box review"><div class="small mute">${queue.length>1&&qi>=0?`Reviewing ${qi+1} of ${queue.length}`:'Check what was filled in'}</div>
-    <div class="sum"><b>${esc(d.correspondent||'Sender not found')}</b> · ${esc(d.doc_type)}<br>${d.doc_date?dmy(d.doc_date):'No date found'}${d.amount!=null?' · '+gbp(d.amount):''}${d.tax_year?' · '+esc(d.tax_year):''}</div>
-    <div class="cf">${[['Sender',!!d.correspondent],['Date',!!d.doc_date],['Type',d.doc_type!=='Other'],['Amount',d.amount!=null]].map(([n,ok])=>`<span class="${ok?'':'no'}"><i></i>${n}${ok?' found':' check'}</span>`).join('')}</div>
+    <div class="sum"><b>${esc(d.correspondent||'Sender not found')}</b> · ${esc(d.doc_type)}<br>${d.doc_date?dmy(d.doc_date):'No date found'}${d.amount!=null?' · '+gbp(d.amount):''}${d.tax_year?' · Tax year '+esc(d.tax_year):''}</div>
+    <div class="cf">${[['Sender',!!d.correspondent],['Date',!!d.doc_date],['Type',d.doc_type!=='Other'],...(d.amount!=null||(m.money_types.includes(d.doc_type)&&(meta.amounts||[]).length)?[['Amount',d.amount!=null]]:[])].map(([n,ok])=>`<span class="${ok?'':'no'}"><i></i>${n}${ok?' found':' check'}</span>`).join('')}</div>
     ${miss.length?`<div class="small" style="color:var(--warn)">Couldn't find: ${miss.join(', ')}. Tap Edit details to add it.</div>`:''}
     <div class="bar"><button class="btn pri" onclick="lookRight()">Looks right</button><button class="btn" onclick="editing=true;drawDoc()">Edit details</button>${more?'<button class="btn" onclick="nextDoc()">Skip</button>':''}</div>
     <label class="chk"><input type="checkbox" id="scanok"> Scan is complete — I've checked every page</label><div class="swipehint mo">Swipe right: looks right · swipe left: edit</div></div>`:'';
@@ -545,9 +558,10 @@ function drawDoc(){
   <div class="row2"><div><label>Document date</label><input type="date" id="f_doc_date" value="${d.doc_date||''}"></div>
     <div><label>Due / expires</label><input type="date" id="f_due_date" value="${d.due_date||''}"></div></div>
   <div class="row2"><div><label>From</label><input id="f_correspondent" list="corrs" value="${esc(d.correspondent||'')}"><datalist id="corrs">${state.meta.correspondents.map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist></div>
-    <div><label>Type</label><select id="f_doc_type">${state.meta.all_types.map(t=>`<option ${t===d.doc_type?'selected':''}>${esc(t)}</option>`).join('')}</select></div></div>
-  <div class="row2"><div><label>Tax year</label><input id="f_tax_year" placeholder="2025/26" value="${esc(d.tax_year||'')}"></div>
-    <div><label>Amount (£)</label><input id="f_amount" type="number" step="0.01" value="${d.amount??''}">${amtHint(d)}</div></div>
+    <div><label>Type</label><select id="f_doc_type" onchange="moneyFields()">${state.meta.all_types.map(t=>`<option ${t===d.doc_type?'selected':''}>${esc(t)}</option>`).join('')}</select></div></div>
+  <div class="row2" id="moneyrow"><div id="tybox"><label>Tax year</label><input id="f_tax_year" placeholder="2025/26" value="${esc(d.tax_year||'')}"></div>
+    <div id="amtbox"><label>Amount (£)</label><input id="f_amount" type="number" step="0.01" value="${d.amount??''}">${amtHint(d)}</div></div>
+  <p class="small hide" id="moneyadd" style="margin:8px 0 0"><a href="#" onclick="moneyFields(true);return false">Add an amount or tax year</a></p>
   <label>Reference</label><input id="f_reference" value="${esc(d.reference||'')}">
   <label>Tags (comma separated)</label><input id="f_tags" list="taglist" value="${esc(d.tags.join(', '))}"><datalist id="taglist">${state.meta.tags.map(t=>`<option value="${esc(t.name)}">`).join('')}</datalist>
   <label>Notes</label><textarea id="f_notes" rows="2">${esc(d.notes||'')}</textarea></div>
@@ -573,8 +587,11 @@ function drawDoc(){
    Text from ${esc(d.ocr_method)} · ${d.pages} page${d.pages==1?'':'s'} · added ${dmyt(d.added)}</div>
   <details style="margin-top:10px"><summary class="small mute">Extracted text</summary><pre class="small" style="white-space:pre-wrap;max-height:240px;overflow:auto">${esc(d.content||'(no text — OCR needed)')}</pre></details>
   ${d.mine===false?'':'<div class="bar"><button class="btn bad" onclick="del()">Delete digital copy</button></div>'}`;
-  docSug(d.id);
+  moneyFields();docSug(d.id);
 }
+// Tax year and amount are offered where they make sense, where there is one already, or when asked for.
+function moneyFields(all){const t=$('#f_doc_type').value,m=state.meta,any=all||t==='Other',ty=any||m.tax_year_types.includes(t)||!!$('#f_tax_year').value,am=any||m.money_types.includes(t)||$('#f_amount').value!=='';
+  $('#tybox').classList.toggle('hide',!ty);$('#amtbox').classList.toggle('hide',!am);$('#moneyrow').classList.toggle('hide',!ty&&!am);$('#moneyadd').classList.toggle('hide',ty||am)}
 function fields(){const v=i=>$('#f_'+i).value;return{title:v('title'),doc_date:v('doc_date')||null,due_date:v('due_date')||null,correspondent:v('correspondent'),doc_type:v('doc_type'),tax_year:v('tax_year')||null,amount:v('amount')===''?null:parseFloat(v('amount')),reference:v('reference'),notes:v('notes'),tags:v('tags').split(',').map(s=>s.trim()).filter(Boolean)}}
 async function save(extra={},quiet){try{const before=cur.correspondent||'';
   cur=await api('/api/documents/'+cur.id,{method:'PATCH',json:{...fields(),...extra}});drawDoc();state.meta=await api('/api/meta');if(!quiet)toast('Saved');
@@ -674,9 +691,26 @@ async function paper(){
 }
 
 /* ---------- activity ---------- */
+// Activity entries are stored in short technical words; these turn them into plain English, old entries included.
+const DID={ingested:['Added','plus'],'read in detail':['Read in detail','eye'],'deep read failed':['Could not be read in detail','x'],verified:['Scan checked','check'],unverified:['Scan check removed','x'],
+  'paper shredded':['Paper shredded','paper'],deleted:['Deleted','x'],archived:['Archived','paper'],unarchived:['Taken out of the archive','paper'],'shared with household':['Shared with the household','eye'],'made private':['Made private','lock'],
+  backup:['Backed up','cloud'],'backup failed':['Backup failed','x'],'cloud backup connected':['Cloud backup connected','cloud'],'cloud backup disconnected':['Cloud backup disconnected','x'],
+  'rules applied':['Rules applied','tag'],'collection created':['Collection created','grid'],'collection removed':['Collection removed','x'],'batch sorted':['Import sorted','check'],'zip imported':['Zip file imported','upload']};
+const HOW={upload:'Uploaded',email:'Came in by email','consume folder':'From the watched folder'};
+function didDetail(x){let t=x.detail||'';
+  if(x.action==='ingested'){const [src,,...rest]=t.split('; '),none=/text via none/.test(t);return [HOW[src]||src,none&&'no text could be read',...rest.map(r=>r.replace(/^rules: /,'matched your rule: ').replace(/^filed in: /,'filed in '))].filter(Boolean).join(' · ')}
+  if(x.action==='read in detail')return '';
+  if(t==='all checks passed'||t==='bulk: all checks passed')return 'Every safety check had passed';
+  if(t==='forced by user')return 'You confirmed it was safe, though not every check had passed';
+  if(x.action==='deleted')return 'The digital copy was deleted';
+  return t.replace(/; /g,' · ').replace(/\b1 documents\b/g,'1 document').replace(/(\d+) bytes/g,(_,n)=>mb(+n)).replace(/^./,c=>c.toUpperCase())}
 async function log(){
-  const e=await api('/api/events');
-  $('#main').innerHTML=`<h1 class="pt">Activity</h1><div class="card"><h2>What happened and when</h2><p class="mute small">A record of what was added, backed up, deleted, and when paper originals were destroyed.</p><table><tr><th>When</th><th>What</th><th>Document</th><th>Detail</th></tr>${e.map(x=>`<tr><td>${dmyt(x.ts)}</td><td>${esc(x.action)}</td><td>${esc(x.title||'')}</td><td class="mute small">${esc(x.detail||'')}</td></tr>`).join('')}</table></div>`;
+  const e=await api('/api/events?limit=300'),day=s=>new Date(s+'Z').toDateString(),now=new Date(),yes=new Date();yes.setDate(now.getDate()-1);
+  const head=s=>{const d=new Date(s+'Z'),k=d.toDateString();return (k===now.toDateString()?'Today, ':k===yes.toDateString()?'Yesterday, ':'')+d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',...(d.getFullYear()!==now.getFullYear()?{year:'numeric'}:{})})};
+  const row=x=>{const [w,ic]=DID[x.action]||[x.action.replace(/^./,c=>c.toUpperCase()),'log'],bk=x.action==='backup',det=didDetail(x),bad=/failed/.test(x.action),open=x.document_id&&x.action!=='deleted';
+    return `<${open?`a href="#doc/${x.document_id}"`:'div'} class="ev${bad?' bad':''}"><span class="ei">${I(ic)}</span><span class="em"><b>${esc(w)}</b>${x.title&&!bk?` <span>${esc(x.title)}</span>`:''}${det?`<span class="ed"${bk?` title="${esc(x.title)}"`:''}>${esc(det)}</span>`:''}</span><time>${new Date(x.ts+'Z').toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</time></${open?'a':'div'}>`};
+  const days=[];for(const x of e){const k=day(x.ts),l=days[days.length-1];l&&l.k===k?l.r.push(x):days.push({k,r:[x]})}
+  $('#main').innerHTML=`<h1 class="pt">Activity</h1><p class="mute">What was added, checked, backed up, deleted and shredded.</p>${days.map(d=>`<h2 class="eh">${head(d.r[0].ts)}</h2><div class="card evs">${d.r.map(row).join('')}</div>`).join('')||'<div class="card mute">Nothing yet.</div>'}${e.length>=300?'<p class="mute small">Showing the latest 300.</p>':''}`;
 }
 
 /* ---------- upload ---------- */
@@ -720,7 +754,7 @@ async function trayDoneRows(){let changed=false;
     if(r.verify&&r.stage==='done'&&r.docId)await api('/api/documents/'+r.docId,{method:'PATCH',json:{verified:true}}).catch(()=>{})}
   if(!changed)return;
   state.meta=await api('/api/meta');
-  if(!trayStat.first&&trayStat.ok&&!trayStat.into&&!trayStat.batches.length&&!tray.some(r=>r.zip)){trayStat.first=true;state.f.reviewed='false';state.q='';$('#q').value='';go('docs')}   // first one is on screen straight away
+  if(!trayStat.first&&trayStat.ok&&!trayStat.into&&!trayStat.batches.length&&!tray.some(r=>r.zip)){trayStat.first=true;setF({reviewed:'false'});go('docs')}   // first one is on screen straight away
   else if(state.v==='docs'&&!$('#drawer').classList.contains('on'))docs();else if(state.v==='home')home();
   if(tray.every(FIN)&&!tray.some(r=>r.stage==='up')){const s=trayStat,sk=s.skipped||0;
     toast(`${s.ok} added`+(s.into?` to “${s.into}”`:'')+(s.dup?`, ${s.dup} already stored`:'')+(sk?`, ${sk} unsupported skipped`:'')+(s.bad?`. ${s.bad} had a problem`:''));

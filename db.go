@@ -153,6 +153,9 @@ func openDB() (*sql.DB, error) {
 			return nil, err
 		}
 	}
+	if err := dropOldTaxYears(db); err != nil {
+		return nil, err
+	}
 	return db, nil
 }
 

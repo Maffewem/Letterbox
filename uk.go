@@ -603,7 +603,7 @@ func analyse(text, filename string, today time.Time) Analysis {
 		taxYear = explicitTaxYear(text)
 	}
 	if taxYear == "" && hasDate {
-		taxYear = taxYearFor(docDate)
+		taxYear = autoTaxYear(docType, dateOnly(docDate))
 	}
 	corr := detectCorrespondent(text)
 	due, hasDue := pickDueDate(text)

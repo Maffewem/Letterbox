@@ -222,7 +222,10 @@ func applyRulesFor(q Q, uid, ruleID int64, dryRun, overwrite bool, docID int64) 
 			}
 		}
 		if setType {
+			var date sql.NullString
+			_ = q.QueryRow("select doc_date from documents where id=?", d.id).Scan(&date)
 			_, _ = q.Exec("update documents set doc_type=? where id=?", ev.DocType, d.id)
+			_ = syncTaxYear(q, d.id, d.doctype, date.String)
 		}
 		if setCorr {
 			_ = reindex(q, d.id)

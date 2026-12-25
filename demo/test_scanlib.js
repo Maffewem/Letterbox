@@ -35,6 +35,10 @@ ok(Scan.analyse(photo(200,240,[[70,80],[130,82],[128,150],[72,148]])).reason==='
 ok(Scan.analyse(photo(200,240,[[2,2],[198,3],[197,238],[3,237]])).reason==='near','page filling the frame -> "near"');
 {const d=new Uint8ClampedArray(200*240*4);for(let i=0;i<d.length;i+=4){d[i]=d[i+1]=d[i+2]=40+(i/4)%7;d[i+3]=255}
  ok(Scan.analyse({data:d,width:200,height:240}).reason==='nopage','empty desk -> "nopage"')}
+for(const[name,bg]of[['dark',[60,48,42]],['brown',[107,74,48]],['light',[170,125,85]]])for(const down of[true,false]){   // the grain has long straight lines, but no page
+  const w=240,h=427,d=new Uint8ClampedArray(w*h*4);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const u=down?x:y,z=1+.05*Math.sin(u*2.3)+.05*Math.sin(u*.71)+(u%90<2?-.3:0),o=(y*w+x)*4;for(let k=0;k<3;k++)d[o+k]=bg[k]*z;d[o+3]=255}
+  const r=Scan.analyse({data:d,width:w,height:h});ok(r.reason==='nopage',`empty ${name} wooden desk, grain ${down?'up and down':'across'} -> "nopage" (${r.reason})`)}
+for(const bg of[[107,74,48],[170,125,85],[214,205,186]]){const r=Scan.analyse(photo(240,427,[[-14,20],[254,22],[252,402],[-12,400]],{bg}));ok(r.reason==='near','page too wide for the screen -> "near" ('+r.reason+')')}
 // hard scenes: shadow across the page, pale desks, a printed table that must not be mistaken for the page
 function shade(im,f){for(let y=0;y<im.height;y++)for(let x=0;x<im.width;x++){const o=(y*im.width+x)*4,k=f(x/im.width,y/im.height);for(let c=0;c<3;c++)im.data[o+c]*=k}return im}
 const upright=[[30,60],[212,66],[208,330],[26,322]],worst=(r,q,w,h)=>r.found?Math.max(...r.quad.map((p,i)=>Math.hypot(p[0]*w-q[i][0],p[1]*h-q[i][1]))):99;

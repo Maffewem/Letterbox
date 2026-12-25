@@ -381,7 +381,7 @@ async function home(){
     :`${I('cloud')} No cloud copy set up yet.${isAdmin()?' <a href="#backups">Connect OneDrive, Google Drive or Dropbox</a>':''}`;
   $('#main').innerHTML=`
   <div class="ph"><div><h1 class="pt">Home</h1><p class="mute">Scan paperwork, check it, then shred the paper.</p></div></div>
-  ${unfinished().length?`<div class="card" style="margin-bottom:16px;border-color:var(--brand)"><h2>Unfinished scan${unfinished().length==1?'':'s'}</h2><p class="mute small" style="margin-top:-4px">${unfinished().map(d=>esc(draftName(d))).join(' · ')}</p><div class="bar"><button class="btn pri" onclick="drawDrafts()">Carry on</button></div></div>`:''}
+  ${unfinished().length?`<div class="card" style="margin-bottom:16px;border-color:var(--brand)"><h2>Unfinished scan${unfinished().length==1?'':'s'}</h2><p class="mute small" style="margin-top:-4px">${unfinished().map(d=>esc(draftName(d))).join(' · ')}</p><div class="bar"><button class="btn pri" onclick="${unfinished().length==1?`resumeDraft('${unfinished()[0].id}')`:'drawDrafts()'}">Carry on</button></div></div>`:''}
   ${todayCard(m,rem,rdy)}
   <div class="hero"><button class="btn pri big" onclick="openScan()">${I('camera')} Scan a document</button><button class="btn big" onclick="pick.click()">${I('upload')} Upload files</button></div>
   ${rdy.length?`<div class="card" style="margin-bottom:16px;border-color:var(--ok)"><h2 class="h2i" style="color:var(--ok)">${I('check')} Shred day: ${rdy.length} original${rdy.length==1?' is':'s are'} safe to shred</h2>
@@ -936,6 +936,10 @@ function measure(E,steep,l){
     sup[t+1]=sup[t]+e;dif[t+1]=dif[t]+Math.max(-40,Math.min(40,v))}
   return{...l,sup,dif,L};
 }
+/* 0..1: how much of the picture is small marks darker than what's either side of them, both across and down. Print has both; wood grain runs one way */
+function printed(img){const g=gray(img),w=img.width,h=img.height;let a=0,b=0,n=0;
+  for(let y=4;y<h-4;y+=2)for(let x=4;x<w-4;x+=2){const o=y*w+x,v=g[o]+28;n++;if(v<g[o-4]&&v<g[o+4])a++;if(v<g[o-4*w]&&v<g[o+4*w])b++}
+  return Math.min(a,b)/n}
 /* 0..1: how much print sits just outside this shape on what looks like the same paper */
 function surround(E,q){
   const{mag,sm,w,h,T}=E,cx=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4,cy=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4,hot=Math.max(12,T*3);
@@ -984,7 +988,9 @@ function analyse(img){
   // but part of a letter can look like that too, so it needs the right proportions and nearly complete edges
   const wide=(dist(quad[0],quad[1])+dist(quad[3],quad[2]))/2,close=area>=.33||(area>.18&&wide>.7&&aspect>1.34&&aspect<1.72&&best.mn>.9&&agree>.3&&best.out<.1);
   let reason='';
-  if(!close)reason=area>.18&&wide>.75?'faint':'far'; /* already across the screen: moving closer won't help */ else if(!full)reason=area>.8?'near':'cut';else if(!shape)reason='shape';else if(!sure)reason='faint';
+  // wood grain or a plank seam can pass for a page running off the screen; without print or a clearly bright edge, it's just the desk
+  if(best.walls>1&&!best.S.some(z=>!z.wall&&z.d>.5&&z.c>.8)&&printed(img)<.0005)reason='nopage';
+  else if(!close)reason=area>.18&&wide>.75?'faint':'far'; /* already across the screen: moving closer won't help */ else if(!full)reason=area>.8?'near':'cut';else if(!shape)reason='shape';else if(!sure)reason='faint';
   return{found:true,ok:!reason,reason,quad,area,fill,aspect,full,shape,show:!best.walls&&best.mn>.7};
 }
 
